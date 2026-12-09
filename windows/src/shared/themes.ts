@@ -440,7 +440,7 @@ export const THEME_LUMEN: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#E8ECF3', backdropOpacity: 0.24, backdropOpaqueHex: '#ECEFF4',
+    backdropScrimHex: '#0E1118', backdropOpacity: 0.24, backdropOpaqueHex: '#ECEFF4',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F5F6F8', inputBackgroundHex: '#F5F6F8',
     subtleFillHex: '#F5F6F8', borderHex: '#E1E3E8', strongBorderHex: '#5B6070',
     textPrimaryHex: '#0E0F12', textSecondaryHex: '#5B6070', textTertiaryHex: '#7B8094',
@@ -482,7 +482,7 @@ export const THEME_GOLDEN_HOUR: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#F8F0EA', backdropOpacity: 0.28, backdropOpaqueHex: '#F5E4DC',
+    backdropScrimHex: '#2E1924', backdropOpacity: 0.28, backdropOpaqueHex: '#F5E4DC',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FBF4EC', inputBackgroundHex: '#FFF6EF',
     subtleFillHex: '#FFF6EF', borderHex: '#EBDDD3', strongBorderHex: '#75505E',
     textPrimaryHex: '#3A1F2B', textSecondaryHex: '#75505E', textTertiaryHex: '#9A7482',
@@ -524,7 +524,7 @@ export const THEME_GRIDLINE: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#E4E9F1', backdropOpacity: 0.28, backdropOpaqueHex: '#F7F8FA',
+    backdropScrimHex: '#0E162B', backdropOpacity: 0.28, backdropOpaqueHex: '#F7F8FA',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F7F8FA', inputBackgroundHex: '#F1F4F9',
     subtleFillHex: '#F1F4F9', borderHex: '#D5DAE3', strongBorderHex: '#4B5568',
     textPrimaryHex: '#0B1020', textSecondaryHex: '#4B5568', textTertiaryHex: '#737F96',
@@ -608,7 +608,7 @@ export const THEME_GALLERY: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#FBF9F6', backdropOpacity: 0.28, backdropOpaqueHex: '#F6F3EE',
+    backdropScrimHex: '#1B1B22', backdropOpacity: 0.28, backdropOpaqueHex: '#F6F3EE',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FBF9F6', inputBackgroundHex: '#F6F3EE',
     subtleFillHex: '#F6F3EE', borderHex: '#E7E3DC', strongBorderHex: '#5B5A60',
     textPrimaryHex: '#1B1B1F', textSecondaryHex: '#5B5A60', textTertiaryHex: '#828189',
@@ -650,7 +650,7 @@ export const THEME_DAYLIGHT: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#DCE8FB', backdropOpacity: 0.30, backdropOpaqueHex: '#EAF2FF',
+    backdropScrimHex: '#14213D', backdropOpacity: 0.30, backdropOpaqueHex: '#EAF2FF',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#EAF2FF', inputBackgroundHex: '#F1F6FF',
     subtleFillHex: '#F1F6FF', borderHex: '#DCE6F6', strongBorderHex: '#4A5878',
     textPrimaryHex: '#14213D', textSecondaryHex: '#4A5878', textTertiaryHex: '#7281A3',
@@ -692,7 +692,7 @@ export const THEME_QUIET_PAGE: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#F6F3EC', backdropOpacity: 0.26, backdropOpaqueHex: '#FAF8F3',
+    backdropScrimHex: '#1F1B16', backdropOpacity: 0.26, backdropOpaqueHex: '#FAF8F3',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FAF8F3', inputBackgroundHex: '#F6F3EC',
     subtleFillHex: '#F6F3EC', borderHex: '#E6E1D6', strongBorderHex: '#66635B',
     textPrimaryHex: '#1F1E1B', textSecondaryHex: '#66635B', textTertiaryHex: '#8A867C',
@@ -776,7 +776,7 @@ export const THEME_ELEMENTAL: AppTheme = {
     prefersGlassChrome: false,
   },
   light: {
-    backdropScrimHex: '#EAE5D9', backdropOpacity: 0.28, backdropOpaqueHex: '#F4F1EA',
+    backdropScrimHex: '#141B18', backdropOpacity: 0.28, backdropOpaqueHex: '#F4F1EA',
     panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F4F1EA', inputBackgroundHex: '#ECE8DE',
     subtleFillHex: '#ECE8DE', borderHex: '#D8D3C6', strongBorderHex: '#525B56',
     textPrimaryHex: '#1B201E', textSecondaryHex: '#525B56', textTertiaryHex: '#7A847E',

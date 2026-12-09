@@ -417,6 +417,18 @@ export interface Card {
 
 // MARK: - Profile & Drafts
 
+export interface ProfileThemeSettings {
+  themeId: string;
+  surfaceEffect: SurfaceEffectPreference;
+  backdropTintLight: number;
+  backdropTintDark: number;
+  backdropBlurStyle: BackdropBlurStyle;
+  backdropBlurIntensity: number;
+  runningGlowColorHex: string;
+  themeOverrides: ThemeOverrides;
+  hasUnsavedThemeEdits: boolean;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -425,6 +437,7 @@ export interface Profile {
   masterListFrame: StoredRect;
   masterListScrollOffset: number;
   appBindings?: AppBindingRule[];
+  themeSettings?: ProfileThemeSettings | null;
   _unknownFields?: Record<string, unknown>;
 }
 
@@ -912,7 +925,7 @@ const CARD_KNOWN_KEYS = new Set([
 ]);
 
 const PROFILE_KNOWN_KEYS = new Set([
-  'id', 'name', 'createdAt', 'creationOrder', 'masterListFrame', 'masterListScrollOffset', 'appBindings',
+  'id', 'name', 'createdAt', 'creationOrder', 'masterListFrame', 'masterListScrollOffset', 'appBindings', 'themeSettings',
 ]);
 
 const ZONE_KNOWN_KEYS = new Set([
@@ -985,6 +998,89 @@ export function createDefaultLocalDeviceSettings(lastSelectedProfileId: string |
   };
 }
 
+export function createDefaultProfileThemeSettings(): ProfileThemeSettings {
+  return {
+    themeId: 'lumen',
+    surfaceEffect: 'themeDefault',
+    backdropTintLight: DEFAULT_BACKDROP_TINT_LIGHT,
+    backdropTintDark: DEFAULT_BACKDROP_TINT_DARK,
+    backdropBlurStyle: DEFAULT_BACKDROP_BLUR_STYLE,
+    backdropBlurIntensity: DEFAULT_BACKDROP_BLUR_INTENSITY,
+    runningGlowColorHex: '#4B55C8',
+    themeOverrides: {},
+    hasUnsavedThemeEdits: false,
+  };
+}
+
+export function profileThemeSettingsFromPortable(settings: PortableSettings): ProfileThemeSettings {
+  return {
+    themeId: settings.themeId,
+    surfaceEffect: settings.surfaceEffect,
+    backdropTintLight: clampNumber(settings.backdropTintLight, 0, 0.6),
+    backdropTintDark: clampNumber(settings.backdropTintDark, 0, 0.6),
+    backdropBlurStyle: settings.backdropBlurStyle,
+    backdropBlurIntensity: clampNumber(settings.backdropBlurIntensity, 0, 1),
+    runningGlowColorHex: settings.runningGlowColorHex,
+    themeOverrides: { ...settings.themeOverrides },
+    hasUnsavedThemeEdits: settings.hasUnsavedThemeEdits,
+  };
+}
+
+export function profileThemeSettingsFromCustomTheme(ct: CustomTheme): ProfileThemeSettings {
+  return {
+    themeId: ct.id,
+    surfaceEffect: ct.surfaceEffect,
+    backdropTintLight: clampNumber(ct.backdropTintLight, 0, 0.6),
+    backdropTintDark: clampNumber(ct.backdropTintDark, 0, 0.6),
+    backdropBlurStyle: ct.backdropBlurStyle,
+    backdropBlurIntensity: clampNumber(ct.backdropBlurIntensity, 0, 1),
+    runningGlowColorHex: ct.runningGlowColorHex,
+    themeOverrides: { ...ct.overrides },
+    hasUnsavedThemeEdits: false,
+  };
+}
+
+export function resolveProfileThemeSettings(
+  profile: Profile | null | undefined,
+  fallbackSettings: PortableSettings
+): ProfileThemeSettings {
+  if (profile?.themeSettings) {
+    return profile.themeSettings;
+  }
+  return profileThemeSettingsFromPortable(fallbackSettings);
+}
+
+export function decodeProfileThemeSettings(raw: unknown): ProfileThemeSettings | null {
+  if (!isPlainRecord(raw)) return null;
+  const defaults = createDefaultProfileThemeSettings();
+  return {
+    themeId: typeof raw.themeId === 'string' && raw.themeId.trim() ? raw.themeId : defaults.themeId,
+    surfaceEffect:
+      typeof raw.surfaceEffect === 'string' && VALID_SURFACE_EFFECTS.has(raw.surfaceEffect)
+        ? (raw.surfaceEffect as SurfaceEffectPreference)
+        : defaults.surfaceEffect,
+    backdropTintLight:
+      typeof raw.backdropTintLight === 'number' && Number.isFinite(raw.backdropTintLight)
+        ? clampNumber(raw.backdropTintLight, 0, 0.6)
+        : defaults.backdropTintLight,
+    backdropTintDark:
+      typeof raw.backdropTintDark === 'number' && Number.isFinite(raw.backdropTintDark)
+        ? clampNumber(raw.backdropTintDark, 0, 0.6)
+        : defaults.backdropTintDark,
+    backdropBlurStyle: normalizeBackdropBlurStyle(raw.backdropBlurStyle),
+    backdropBlurIntensity:
+      typeof raw.backdropBlurIntensity === 'number' && Number.isFinite(raw.backdropBlurIntensity)
+        ? clampNumber(raw.backdropBlurIntensity, 0, 1)
+        : defaults.backdropBlurIntensity,
+    runningGlowColorHex:
+      typeof raw.runningGlowColorHex === 'string' && raw.runningGlowColorHex.trim()
+        ? raw.runningGlowColorHex
+        : defaults.runningGlowColorHex,
+    themeOverrides: decodeThemeOverrides(raw.themeOverrides),
+    hasUnsavedThemeEdits: typeof raw.hasUnsavedThemeEdits === 'boolean' ? raw.hasUnsavedThemeEdits : false,
+  };
+}
+
 export function createFirstLaunchSnapshot(now: Date = new Date()): {
   portable: PortableStoreSnapshot;
   local: LocalDeviceSettings;
@@ -999,6 +1095,7 @@ export function createFirstLaunchSnapshot(now: Date = new Date()): {
     masterListFrame: { x: 920, y: 48, width: 320, height: 520 },
     masterListScrollOffset: 0,
     appBindings: [],
+    themeSettings: createDefaultProfileThemeSettings(),
   };
   return {
     portable: {
@@ -1131,6 +1228,7 @@ export function decodeProfile(raw: unknown): Profile | null {
   if (!isPlainRecord(raw)) return null;
   if (!isValidUUID(raw.id) || typeof raw.name !== 'string') return null;
   const now = new Date();
+  const decodedThemeSettings = decodeProfileThemeSettings(raw.themeSettings);
   const profile: Profile = {
     id: normalizeUUID(raw.id),
     name: raw.name,
@@ -1142,6 +1240,7 @@ export function decodeProfile(raw: unknown): Profile | null {
         ? raw.masterListScrollOffset
         : 0,
     appBindings: Array.isArray(raw.appBindings) ? (raw.appBindings as AppBindingRule[]) : [],
+    ...(decodedThemeSettings ? { themeSettings: decodedThemeSettings } : {}),
   };
   const extras = extractUnknownFields(raw, PROFILE_KNOWN_KEYS);
   if (extras) profile._unknownFields = extras;
@@ -1437,10 +1536,18 @@ export function serializePortableSettings(settings: PortableSettings): Record<st
 }
 
 export function serializeProfile(profile: Profile): Record<string, unknown> {
-  const { _unknownFields, ...known } = profile;
+  const { _unknownFields, themeSettings, ...known } = profile;
   return {
     ...(_unknownFields ?? {}),
     ...known,
+    ...(themeSettings
+      ? {
+          themeSettings: {
+            ...themeSettings,
+            themeOverrides: serializeThemeOverrides(themeSettings.themeOverrides),
+          },
+        }
+      : {}),
     id: normalizeUUID(profile.id),
     createdAt: normalizeIso8601Timestamp(profile.createdAt),
   };

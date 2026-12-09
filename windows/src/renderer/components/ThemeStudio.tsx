@@ -26,18 +26,22 @@ import {
 import {
   AppearancePreference,
   CustomTheme,
+  ProfileThemeSettings,
   ReadingTextScale,
   SurfaceEffectPreference,
   ThemeFontStyle,
   ThemeOverrides,
   formatIso8601UtcSeconds,
   newUpperUUID,
+  resolveProfileThemeSettings,
 } from '../../shared/types';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 import { IconGlyph } from './IconGlyph';
+import { InstantTooltip } from './InstantTooltip';
 
-type StudioRoute = 'overview' | 'edit' | 'browse';
+export type ThemeStudioRoute = 'overview' | 'edit' | 'browse';
+type StudioRoute = ThemeStudioRoute;
 type BrowserSource = 'myThemes' | 'library';
 type NamePromptMode =
   | { kind: 'saveNew'; suggestedName: string }
@@ -53,19 +57,35 @@ const FONT_STYLE_LABELS: Record<ThemeFontStyle, string> = {
 export interface ThemeStudioProps {
   compact?: boolean;
   onClose?: () => void;
+  onRouteChange?: (route: ThemeStudioRoute) => void;
 }
 
-export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClose }) => {
+export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClose, onRouteChange }) => {
   const settings = useCanvasStore((s) => s.settings);
+  const profiles = useCanvasStore((s) => s.profiles);
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
   const mutate = useCanvasStore((s) => s.mutate);
   const resolved = useResolvedTheme();
 
-  const activeCustomTheme = useMemo(
-    () => settings.customThemes.find((t) => t.id === settings.themeId) ?? null,
-    [settings.customThemes, settings.themeId]
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null,
+    [profiles, activeProfileId]
+  );
+  const profileTheme = useMemo(
+    () => resolveProfileThemeSettings(activeProfile, settings),
+    [activeProfile, settings]
   );
 
-  const [route, setRoute] = useState<StudioRoute>('overview');
+  const activeCustomTheme = useMemo(
+    () => settings.customThemes.find((t) => t.id === profileTheme.themeId) ?? null,
+    [settings.customThemes, profileTheme.themeId]
+  );
+
+  const [route, setRouteState] = useState<StudioRoute>('overview');
+  const setRoute = (next: StudioRoute) => {
+    setRouteState(next);
+    onRouteChange?.(next);
+  };
   const [browserSource, setBrowserSource] = useState<BrowserSource>(
     activeCustomTheme ? 'myThemes' : 'library'
   );
@@ -86,7 +106,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
 
   const applyBuiltInTheme = (themeId: string) => {
     void mutate({
-      type: 'updatePortableSettings',
+      type: 'updateProfileTheme',
+      profileId: activeProfile?.id,
       patch: {
         themeId,
         surfaceEffect: 'themeDefault',
@@ -99,7 +120,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
 
   const applyCustomTheme = (ct: CustomTheme) => {
     void mutate({
-      type: 'updatePortableSettings',
+      type: 'updateProfileTheme',
+      profileId: activeProfile?.id,
       patch: {
         themeId: ct.id,
         surfaceEffect: ct.surfaceEffect,
@@ -114,7 +136,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
     });
   };
 
-  const pendingThemePatchRef = useRef<Partial<typeof settings> | null>(null);
+  const pendingThemePatchRef = useRef<Partial<ProfileThemeSettings> | null>(null);
+  const pendingProfileIdRef = useRef<string | undefined>(undefined);
   const patchDebounceTimerRef = useRef<number | null>(null);
 
   const flushPendingThemePatch = () => {
@@ -123,10 +146,13 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
       patchDebounceTimerRef.current = null;
     }
     const pending = pendingThemePatchRef.current;
+    const targetProfileId = pendingProfileIdRef.current;
     if (pending) {
       pendingThemePatchRef.current = null;
+      pendingProfileIdRef.current = undefined;
       void mutate({
-        type: 'updatePortableSettings',
+        type: 'updateProfileTheme',
+        profileId: targetProfileId,
         patch: {
           ...pending,
           hasUnsavedThemeEdits: true,
@@ -137,11 +163,12 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
 
   useEffect(() => flushPendingThemePatch, []);
 
-  const patchThemeEdit = (patch: Partial<typeof settings>, debounceMs = 0) => {
+  const patchThemeEdit = (patch: Partial<ProfileThemeSettings>, debounceMs = 0) => {
     if (debounceMs <= 0) {
       flushPendingThemePatch();
       void mutate({
-        type: 'updatePortableSettings',
+        type: 'updateProfileTheme',
+        profileId: activeProfile?.id,
         patch: {
           ...patch,
           hasUnsavedThemeEdits: true,
@@ -149,13 +176,14 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
       });
       return;
     }
+    pendingProfileIdRef.current = activeProfile?.id;
     pendingThemePatchRef.current = {
       ...(pendingThemePatchRef.current ?? {}),
       ...patch,
       ...(patch.themeOverrides
         ? {
             themeOverrides: {
-              ...settings.themeOverrides,
+              ...profileTheme.themeOverrides,
               ...(pendingThemePatchRef.current?.themeOverrides ?? {}),
               ...patch.themeOverrides,
             },
@@ -170,7 +198,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
     patchThemeEdit(
       {
         themeOverrides: {
-          ...settings.themeOverrides,
+          ...profileTheme.themeOverrides,
           ...ovPatch,
         },
       },
@@ -182,13 +210,13 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
     if (activeCustomTheme) {
       const updated: CustomTheme = {
         ...activeCustomTheme,
-        surfaceEffect: settings.surfaceEffect,
-        backdropBlurStyle: settings.backdropBlurStyle,
-        backdropBlurIntensity: settings.backdropBlurIntensity,
-        backdropTintLight: settings.backdropTintLight,
-        backdropTintDark: settings.backdropTintDark,
-        runningGlowColorHex: settings.runningGlowColorHex,
-        overrides: settings.themeOverrides,
+        surfaceEffect: profileTheme.surfaceEffect,
+        backdropBlurStyle: profileTheme.backdropBlurStyle,
+        backdropBlurIntensity: profileTheme.backdropBlurIntensity,
+        backdropTintLight: profileTheme.backdropTintLight,
+        backdropTintDark: profileTheme.backdropTintDark,
+        runningGlowColorHex: profileTheme.runningGlowColorHex,
+        overrides: profileTheme.themeOverrides,
         updatedAt: formatIso8601UtcSeconds(),
       };
       void mutate({ type: 'saveCustomTheme', theme: updated });
@@ -210,13 +238,13 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
         id: `custom-${newUpperUUID()}`,
         name: trimmed,
         baseThemeId,
-        surfaceEffect: settings.surfaceEffect,
-        backdropBlurStyle: settings.backdropBlurStyle,
-        backdropBlurIntensity: settings.backdropBlurIntensity,
-        backdropTintLight: settings.backdropTintLight,
-        backdropTintDark: settings.backdropTintDark,
-        runningGlowColorHex: settings.runningGlowColorHex,
-        overrides: settings.themeOverrides,
+        surfaceEffect: profileTheme.surfaceEffect,
+        backdropBlurStyle: profileTheme.backdropBlurStyle,
+        backdropBlurIntensity: profileTheme.backdropBlurIntensity,
+        backdropTintLight: profileTheme.backdropTintLight,
+        backdropTintDark: profileTheme.backdropTintDark,
+        runningGlowColorHex: profileTheme.runningGlowColorHex,
+        overrides: profileTheme.themeOverrides,
         createdAt: now,
         updatedAt: now,
       };
@@ -301,7 +329,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: 13 }}>Appearance Mode</strong>
               <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Active: {resolved.isDark ? 'Dark' : 'Light'}
+                App-wide · Active: {resolved.isDark ? 'Dark' : 'Light'}
               </span>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -362,10 +390,30 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
               </div>
 
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 10, letterSpacing: '0.06em', fontWeight: 700, color: 'var(--text-tertiary)' }}>
-                    CURRENT THEME
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <span style={{ fontSize: 10, letterSpacing: '0.06em', fontWeight: 700, color: 'var(--text-tertiary)' }}>
+                      THEME · {(activeProfile?.name ?? 'PROFILE').toUpperCase()}
+                    </span>
+                    {!compact && profiles.length > 1 && (
+                      <select
+                        className="summon-input"
+                        aria-label="Switch active profile for theme"
+                        value={activeProfile?.id ?? ''}
+                        onChange={(e) => {
+                          flushPendingThemePatch();
+                          void mutate({ type: 'switchProfile', profileId: e.target.value });
+                        }}
+                        style={{ padding: '1px 6px', fontSize: 10.5, height: 22 }}
+                      >
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                   <span
                     style={{
                       fontSize: 10.5,
@@ -375,7 +423,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {settings.hasUnsavedThemeEdits
+                    {profileTheme.hasUnsavedThemeEdits
                       ? 'Unsaved edits'
                       : activeCustomTheme
                         ? 'My Theme'
@@ -393,9 +441,9 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                     {MATERIAL_STYLE_LABELS[resolved.effectiveMaterialStyle]}
                   </span>
                   <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 6, background: 'var(--bg-header)', border: '1px solid var(--border)' }}>
-                    {settings.backdropBlurStyle === 'none'
+                    {profileTheme.backdropBlurStyle === 'none'
                       ? 'No Blur'
-                      : `${BACKDROP_BLUR_META[settings.backdropBlurStyle].displayName} ${Math.round(settings.backdropBlurIntensity * 100)}%`}
+                      : `${BACKDROP_BLUR_META[profileTheme.backdropBlurStyle].displayName} ${Math.round(profileTheme.backdropBlurIntensity * 100)}%`}
                   </span>
                 </div>
               </div>
@@ -419,19 +467,19 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                       width: 8,
                       height: 8,
                       borderRadius: 99,
-                      background: settings.runningGlowColorHex,
-                      boxShadow: `0 0 6px ${settings.runningGlowColorHex}`,
+                      background: profileTheme.runningGlowColorHex,
+                      boxShadow: `0 0 6px ${profileTheme.runningGlowColorHex}`,
                     }}
                   />
                   Glow
                 </span>
                 <span>
-                  Tint: {Math.round(settings.backdropTintLight * 100)}% L · {Math.round(settings.backdropTintDark * 100)}% D
+                  Tint: {Math.round(profileTheme.backdropTintLight * 100)}% L · {Math.round(profileTheme.backdropTintDark * 100)}% D
                 </span>
               </div>
 
               <div style={{ display: 'flex', gap: 6 }}>
-                {settings.hasUnsavedThemeEdits && (
+                {profileTheme.hasUnsavedThemeEdits && (
                   <button type="button" className="summon-btn" onClick={triggerSaveFlow}>
                     {activeCustomTheme ? 'Save' : 'Save Theme…'}
                   </button>
@@ -538,30 +586,35 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             <strong style={{ fontSize: 12.5 }}>Backdrop Blur &amp; Tint</strong>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
               {ALL_BACKDROP_BLUR_STYLES.map((styleId) => (
-                <button
+                <InstantTooltip
                   key={styleId}
-                  type="button"
-                  className={`summon-btn${settings.backdropBlurStyle === styleId ? ' primary' : ''}`}
-                  title={BACKDROP_BLUR_META[styleId].detailedDescription}
-                  style={{ fontSize: 11.5, padding: '5px 6px' }}
-                  onClick={() => patchThemeEdit({ backdropBlurStyle: styleId })}
+                  label={BACKDROP_BLUR_META[styleId].displayName}
+                  subtitle={BACKDROP_BLUR_META[styleId].detailedDescription}
+                  tags={BACKDROP_BLUR_META[styleId].tags}
                 >
-                  {BACKDROP_BLUR_META[styleId].displayName}
-                </button>
+                  <button
+                    type="button"
+                    className={`summon-btn${profileTheme.backdropBlurStyle === styleId ? ' primary' : ''}`}
+                    style={{ fontSize: 11.5, padding: '5px 6px' }}
+                    onClick={() => patchThemeEdit({ backdropBlurStyle: styleId })}
+                  >
+                    {BACKDROP_BLUR_META[styleId].displayName}
+                  </button>
+                </InstantTooltip>
               ))}
             </div>
 
-            {settings.backdropBlurStyle !== 'none' && (
+            {profileTheme.backdropBlurStyle !== 'none' && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Blur Strength ({Math.round(settings.backdropBlurIntensity * 100)}%)
+                  Blur Strength ({Math.round(profileTheme.backdropBlurIntensity * 100)}%)
                 </span>
                 <input
                   type="range"
                   min={0}
                   max={1}
                   step={0.05}
-                  value={settings.backdropBlurIntensity}
+                  value={profileTheme.backdropBlurIntensity}
                   onChange={(e) => patchThemeEdit({ backdropBlurIntensity: Number(e.target.value) }, 90)}
                   onPointerUp={flushPendingThemePatch}
                 />
@@ -571,28 +624,28 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Light Tint ({Math.round(settings.backdropTintLight * 100)}%)
+                  Light Tint ({Math.round(profileTheme.backdropTintLight * 100)}%)
                 </span>
                 <input
                   type="range"
                   min={0}
                   max={0.6}
                   step={0.02}
-                  value={settings.backdropTintLight}
+                  value={profileTheme.backdropTintLight}
                   onChange={(e) => patchThemeEdit({ backdropTintLight: Number(e.target.value) }, 90)}
                   onPointerUp={flushPendingThemePatch}
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Dark Tint ({Math.round(settings.backdropTintDark * 100)}%)
+                  Dark Tint ({Math.round(profileTheme.backdropTintDark * 100)}%)
                 </span>
                 <input
                   type="range"
                   min={0}
                   max={0.6}
                   step={0.02}
-                  value={settings.backdropTintDark}
+                  value={profileTheme.backdropTintDark}
                   onChange={(e) => patchThemeEdit({ backdropTintDark: Number(e.target.value) }, 90)}
                   onPointerUp={flushPendingThemePatch}
                 />
@@ -613,7 +666,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <button
                   key={mat}
                   type="button"
-                  className={`summon-btn${settings.surfaceEffect === mat ? ' primary' : ''}`}
+                  className={`summon-btn${profileTheme.surfaceEffect === mat ? ' primary' : ''}`}
                   style={{ fontSize: 11.5, padding: '5px 7px' }}
                   onClick={() => patchThemeEdit({ surfaceEffect: mat })}
                 >
@@ -654,8 +707,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   type="color"
                   value={
                     (editScheme === 'light'
-                      ? settings.themeOverrides.lightAccentHex
-                      : settings.themeOverrides.darkAccentHex) ||
+                      ? profileTheme.themeOverrides.lightAccentHex
+                      : profileTheme.themeOverrides.darkAccentHex) ||
                     (editScheme === 'light' ? resolved.theme.light.accentHex : resolved.theme.dark.accentHex)
                   }
                   onChange={(e) =>
@@ -677,8 +730,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   type="color"
                   value={
                     (editScheme === 'light'
-                      ? settings.themeOverrides.lightPanelSurfaceHex
-                      : settings.themeOverrides.darkPanelSurfaceHex) ||
+                      ? profileTheme.themeOverrides.lightPanelSurfaceHex
+                      : profileTheme.themeOverrides.darkPanelSurfaceHex) ||
                     (editScheme === 'light'
                       ? resolved.theme.light.panelSurfaceHex
                       : resolved.theme.dark.panelSurfaceHex)
@@ -700,7 +753,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 Running Glow
                 <input
                   type="color"
-                  value={settings.runningGlowColorHex}
+                  value={profileTheme.runningGlowColorHex}
                   onChange={(e) => patchThemeEdit({ runningGlowColorHex: e.target.value }, 110)}
                   onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
@@ -717,14 +770,14 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Card Radius ({Math.round(settings.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius)} px)
+                  Card Radius ({Math.round(profileTheme.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius)} px)
                 </span>
                 <input
                   type="range"
                   min={3}
                   max={22}
                   step={1}
-                  value={settings.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius}
+                  value={profileTheme.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius}
                   onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) }, 90)}
                   onPointerUp={flushPendingThemePatch}
                 />
@@ -734,7 +787,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Title Font</span>
                 <select
                   className="summon-input"
-                  value={settings.themeOverrides.titleFontStyle ?? resolved.theme.traits.titleFont}
+                  value={profileTheme.themeOverrides.titleFontStyle ?? resolved.theme.traits.titleFont}
                   onChange={(e) => patchOverride({ titleFontStyle: e.target.value as ThemeFontStyle })}
                   style={{ padding: '4px 8px', fontSize: 12 }}
                 >
@@ -814,7 +867,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {settings.customThemes.map((ct) => {
                   const base = getThemeById(ct.baseThemeId, []);
-                  const selected = settings.themeId === ct.id;
+                  const selected = profileTheme.themeId === ct.id;
                   return (
                     <div
                       key={ct.id}
@@ -907,52 +960,59 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
               </div>
               {(() => {
                 const renderThemeTile = (t: AppTheme) => {
-                  const selected = settings.themeId === t.id && !settings.hasUnsavedThemeEdits;
+                  const selected = profileTheme.themeId === t.id && !profileTheme.hasUnsavedThemeEdits;
                   const pal = resolved.isDark ? t.dark : t.light;
+                  const materialLabel = MATERIAL_STYLE_LABELS[t.traits.materialStyle];
                   return (
-                    <button
+                    <InstantTooltip
                       key={t.id}
-                      type="button"
-                      onClick={() => applyBuiltInTheme(t.id)}
-                      style={{
-                        textAlign: 'left',
-                        padding: 10,
-                        borderRadius: Math.max(6, Math.min(14, t.traits.cardCornerRadius)),
-                        border: selected ? '2px solid var(--icon-accent, var(--accent))' : '1px solid var(--border)',
-                        background: 'var(--bg-panel)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 5,
-                      }}
+                      label={`${t.name} · ${materialLabel}`}
+                      subtitle={t.tagline}
+                      tags={[materialLabel, t.category, 'Light & Dark']}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.16)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.18)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: getIconAccentHex(pal) }} />
-                        <span style={{ marginLeft: 'auto', fontSize: 9.5, fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)' }}>
-                          {MATERIAL_STYLE_LABELS[t.traits.materialStyle]}
-                        </span>
-                      </div>
-                      <div
+                      <button
+                        type="button"
+                        onClick={() => applyBuiltInTheme(t.id)}
                         style={{
-                          fontWeight: t.traits.titleWeight ?? 600,
-                          fontSize: 13,
-                          fontFamily: t.traits.customTitleFontFamily ?? 'var(--font-title)',
+                          textAlign: 'left',
+                          padding: 10,
+                          borderRadius: Math.max(6, Math.min(14, t.traits.cardCornerRadius)),
+                          border: selected ? '2px solid var(--icon-accent, var(--accent))' : '1px solid var(--border)',
+                          background: 'var(--bg-panel)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
                         }}
                       >
-                        {t.name}
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.32 }}>
-                        {t.tagline}
-                      </div>
-                    </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.16)' }} />
+                          <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.18)' }} />
+                          <span style={{ width: 14, height: 14, borderRadius: 4, background: getIconAccentHex(pal) }} />
+                          <span style={{ marginLeft: 'auto', fontSize: 9.5, fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)' }}>
+                            {materialLabel}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            fontWeight: t.traits.titleWeight ?? 600,
+                            fontSize: 13,
+                            fontFamily: t.traits.customTitleFontFamily ?? 'var(--font-title)',
+                          }}
+                        >
+                          {t.name}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.32 }}>
+                          {t.tagline}
+                        </div>
+                      </button>
+                    </InstantTooltip>
                   );
                 };
 
                 const gridStyle: React.CSSProperties = {
                   display: 'grid',
-                  gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(175px, 1fr))',
-                  gap: 8,
+                  gridTemplateColumns: compact ? 'repeat(auto-fill, minmax(220px, 1fr))' : 'repeat(auto-fill, minmax(210px, 1fr))',
+                  gap: 10,
                 };
 
                 if (category === 'All') {

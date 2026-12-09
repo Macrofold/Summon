@@ -1,133 +1,5 @@
 import SwiftUI
 
-/// Shared hover detail payload displayed cleanly in the live inspector bar when hovering any
-/// Surface Effect chip or Theme tile in either the in-app popover or Settings gallery.
-struct StyleHoverDetail: Equatable {
-    let title: String
-    let subtitleBadge: String?
-    let symbolName: String
-    let description: String
-    let tags: [String]
-    let accentColor: Color
-
-    static func forTheme(
-        _ theme: AppTheme,
-        scheme: ColorScheme,
-        customMaterialOverride: ThemeMaterialStyle? = nil
-    ) -> StyleHoverDetail {
-        let resolved = theme.resolve(for: scheme)
-        let displayedMaterial = customMaterialOverride ?? theme.traits.materialStyle
-        let badge = customMaterialOverride != nil
-            ? "\(displayedMaterial.displayName) (Custom)"
-            : displayedMaterial.displayName
-        let tags: [String] = {
-            guard let customMaterialOverride else { return theme.tags }
-            var list = theme.tags
-            if !list.isEmpty { list[0] = customMaterialOverride.displayName }
-            return list
-        }()
-        return StyleHoverDetail(
-            title: theme.name,
-            subtitleBadge: badge,
-            symbolName: displayedMaterial.symbolName,
-            description: customMaterialOverride != nil
-                ? "\(theme.tagline). Customized with \(displayedMaterial.displayName.lowercased()) — click \(theme.name) again to restore \(theme.traits.materialStyle.displayName.lowercased())."
-                : theme.detailedDescription,
-            tags: tags,
-            accentColor: resolved.accent
-        )
-    }
-
-    static func forMaterial(
-        _ material: ThemeMaterialStyle,
-        activeTheme: AppTheme,
-        resolved: ResolvedTheme
-    ) -> StyleHoverDetail {
-        let isSignature = (material == activeTheme.traits.materialStyle)
-        let badge = isSignature ? "\(activeTheme.name) Default" : "Custom Finish"
-        return StyleHoverDetail(
-            title: material.displayName,
-            subtitleBadge: badge,
-            symbolName: material.symbolName,
-            description: material.detailedDescription,
-            tags: material.tags,
-            accentColor: resolved.accent
-        )
-    }
-}
-
-/// Reusable fixed-height live detail & tags inspector bar for hovering themes and surface effects.
-struct StyleHoverInspectorBar: View {
-    let detail: StyleHoverDetail
-    let isHoveredPreview: Bool
-    @Environment(\.resolvedTheme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: detail.symbolName)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(detail.accentColor)
-
-                Text(detail.title)
-                    .font(LumenFontRegistry.displayFont(size: 12.5, traits: theme.traits, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
-
-                if let badge = detail.subtitleBadge {
-                    SummonTagPill(text: badge, tintColor: detail.accentColor)
-                }
-
-                Spacer(minLength: 4)
-
-                Text(isHoveredPreview ? "PREVIEW" : "ACTIVE")
-                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                    .tracking(0.5)
-                    .foregroundStyle(theme.textTertiary)
-            }
-
-            Text(detail.description)
-                .font(LumenFontRegistry.uiFont(size: 11.5))
-                .foregroundStyle(theme.textSecondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 5) {
-                ForEach(detail.tags, id: \.self) { tag in
-                    Text(tag)
-                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary.opacity(0.84))
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                .fill(theme.panelSurface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                .strokeBorder(theme.border, lineWidth: 1)
-                        )
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-                .fill(theme.subtleFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-                .strokeBorder(
-                    isHoveredPreview ? detail.accentColor.opacity(0.50) : theme.border,
-                    lineWidth: 1
-                )
-        )
-    }
-}
-
 /// Preset-Sync Surface Effect selector showing all 8 physical finishes (Clean Flat + 4 Glass/Sheen + 3 Tactile)
 /// in two balanced 4-item rows. Selecting a theme automatically highlights its signature finish; clicking any chip customizes it live.
 struct SurfaceEffectPickerView: View {
@@ -135,7 +7,6 @@ struct SurfaceEffectPickerView: View {
     let themeSignatureMaterial: ThemeMaterialStyle
     let compact: Bool
     let onSelect: (ThemeMaterialStyle) -> Void
-    let onHoverChanged: (ThemeMaterialStyle?) -> Void
 
     @State private var hoveredMaterial: ThemeMaterialStyle?
     @Environment(\.resolvedTheme) private var theme
@@ -198,17 +69,16 @@ struct SurfaceEffectPickerView: View {
         .onHover { hovering in
             if hovering {
                 hoveredMaterial = material
-                onHoverChanged(material)
             } else if hoveredMaterial == material {
                 hoveredMaterial = nil
-                onHoverChanged(nil)
             }
         }
         .summonTooltip(
             material.displayName,
             subtitle: material.supportsPointerSheen
-                ? "\(material.detailedDescription) · Includes subtle cursor-follow sheen."
-                : material.detailedDescription
+                ? "\(material.detailedDescription) Includes subtle cursor-follow sheen."
+                : material.detailedDescription,
+            tags: material.tags
         )
         .accessibilityLabel("\(material.displayName). \(material.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -239,7 +109,6 @@ struct ThemePreviewCardView: View {
     var activeMaterialOverride: ThemeMaterialStyle? = nil
     let compact: Bool
     let onSelect: () -> Void
-    var onHoverChanged: ((Bool) -> Void)? = nil
 
     @State private var isHovering = false
 
@@ -386,9 +255,19 @@ struct ThemePreviewCardView: View {
         .buttonStyle(.plain)
         .onHover { hovering in
             isHovering = hovering
-            onHoverChanged?(hovering)
         }
-        .summonTooltip("\(appTheme.name) (\(displayedMaterial.displayName))", subtitle: appTheme.detailedDescription)
+        .summonTooltip(
+            "\(appTheme.name) · \(displayedMaterial.displayName)",
+            subtitle: isCustomized
+                ? "\(appTheme.tagline). Customized with \(displayedMaterial.displayName.lowercased()) — click again to restore \(appTheme.traits.materialStyle.displayName.lowercased())."
+                : appTheme.detailedDescription,
+            tags: {
+                guard isCustomized else { return appTheme.tags }
+                var list = appTheme.tags
+                if !list.isEmpty { list[0] = displayedMaterial.displayName }
+                return list
+            }()
+        )
         .accessibilityLabel("\(appTheme.name) theme. \(appTheme.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -489,12 +368,19 @@ struct AppearanceModePickerView: View {
 /// so you can edit blur, tint, surface effects, glow, and colors live over your real canvas & desktop.
 struct OverlayThemeQuickPopoverView: View {
     let store: CanvasStore
+    @Binding var route: ThemeStudioRoute
+    let availableSize: CGSize
     var onOpenSettings: (() -> Void)? = nil
     @Environment(\.resolvedTheme) private var resolvedTheme
 
     var body: some View {
-        ThemeStudioView(store: store, compact: true)
-            .padding(14)
-            .background(resolvedTheme.panelSurface)
+        ThemeStudioView(
+            store: store,
+            compact: true,
+            externalRoute: $route,
+            availablePopoverSize: availableSize
+        )
+        .padding(16)
+        .background(resolvedTheme.panelSurface)
     }
 }

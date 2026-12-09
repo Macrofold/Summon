@@ -299,7 +299,7 @@ private struct MasterListRowView: View {
         let runtimeBadge = store.runtimeBadgeState(for: card)
         let isRunning = (runtimeBadge == .running)
         let isPinned = store.pinnedCardIds.contains(card.id)
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
         let displayTitle: String = {
             let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "Untitled \(card.cardType.displayName)" : trimmed

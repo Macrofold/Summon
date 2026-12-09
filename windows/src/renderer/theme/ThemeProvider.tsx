@@ -11,12 +11,18 @@ import {
   resolveTheme,
   supportsPointerSheen,
 } from '../../shared/themes';
-import { PortableSettings, READING_TEXT_SCALE_MULTIPLIER } from '../../shared/types';
+import {
+  PortableSettings,
+  ProfileThemeSettings,
+  READING_TEXT_SCALE_MULTIPLIER,
+  profileThemeSettingsFromPortable,
+} from '../../shared/types';
 
 const ThemeContext = createContext<ResolvedTheme | null>(null);
 
 export interface ThemeProviderProps {
   settings: PortableSettings;
+  themeSettings?: ProfileThemeSettings;
   systemColorScheme: ColorSchemeMode;
   reduceTransparency?: boolean;
   highContrast?: boolean;
@@ -25,24 +31,35 @@ export interface ThemeProviderProps {
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   settings,
+  themeSettings,
   systemColorScheme,
   reduceTransparency = false,
   highContrast = false,
   children,
 }) => {
+  const effectiveThemeSettings = useMemo(
+    () => themeSettings ?? profileThemeSettingsFromPortable(settings),
+    [themeSettings, settings]
+  );
+
   const resolved = useMemo(() => {
     const colorScheme: ColorSchemeMode =
       settings.appearancePreference === 'system'
         ? systemColorScheme
         : settings.appearancePreference;
-    const base = getThemeById(settings.themeId, settings.customThemes);
-    return resolveTheme(base, colorScheme, settings.surfaceEffect, settings.themeOverrides);
+    const base = getThemeById(effectiveThemeSettings.themeId, settings.customThemes);
+    return resolveTheme(
+      base,
+      colorScheme,
+      effectiveThemeSettings.surfaceEffect,
+      effectiveThemeSettings.themeOverrides
+    );
   }, [
     settings.appearancePreference,
-    settings.themeId,
     settings.customThemes,
-    settings.surfaceEffect,
-    settings.themeOverrides,
+    effectiveThemeSettings.themeId,
+    effectiveThemeSettings.surfaceEffect,
+    effectiveThemeSettings.themeOverrides,
     systemColorScheme,
   ]);
 
@@ -83,8 +100,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     root.style.setProperty('--font-brand', "'Space Grotesk', 'Geist', system-ui, sans-serif");
     root.style.setProperty('--title-weight', String(theme.traits.titleWeight ?? 600));
     root.style.setProperty('--text-scale', String(scale));
-    root.style.setProperty('--glow-color', settings.runningGlowColorHex);
-    root.style.setProperty('--glow-color-soft', hexToRgba(settings.runningGlowColorHex, 0.38));
+    root.style.setProperty('--glow-color', effectiveThemeSettings.runningGlowColorHex);
+    root.style.setProperty('--glow-color-soft', hexToRgba(effectiveThemeSettings.runningGlowColorHex, 0.38));
     // Elevated Dark-mode tooltip surface matching macOS `SummonTooltipBubbleContent`
     root.style.setProperty('--tip-bg', resolved.isDark ? '#1C1F26' : '#0E0F12');
     root.style.setProperty('--tip-border', resolved.isDark ? '#343946' : 'rgba(255, 255, 255, 0.14)');
@@ -100,7 +117,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
         : 'false';
     root.dataset.reduceTransparency = reduceTransparency ? 'true' : 'false';
     root.dataset.highContrast = highContrast ? 'true' : 'false';
-  }, [resolved, settings.readingTextScale, settings.runningGlowColorHex, reduceTransparency, highContrast]);
+  }, [resolved, settings.readingTextScale, effectiveThemeSettings.runningGlowColorHex, reduceTransparency, highContrast]);
 
   return <ThemeContext.Provider value={resolved}>{children}</ThemeContext.Provider>;
 };

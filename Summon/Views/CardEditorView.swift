@@ -765,7 +765,7 @@ struct CardEditorView: View {
     @ViewBuilder
     private func browserConfigurationSection(scale: ReadingTextScale) -> some View {
         let isRunning = store.browserManager.isSessionRunning(for: card.id)
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
@@ -999,7 +999,8 @@ struct CardEditorView: View {
 
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                                 ForEach(theme.theme.cardPresets) { preset in
-                                    let isSelected = ColorPalette.normalizeHex(card.backgroundColorHex) == ColorPalette.normalizeHex(preset.backgroundHex)
+                                    let isSelected = card.colorPresetId != ColorPalette.themeDefault.id
+                                        && ColorPalette.normalizeHex(card.backgroundColorHex) == ColorPalette.normalizeHex(preset.backgroundHex)
                                         && ColorPalette.normalizeHex(card.foregroundColorHex) == ColorPalette.normalizeHex(preset.foregroundHex)
                                     let chipBg = preset.backgroundColor(isDark: isEditingDark)
                                     let chipFg = preset.foregroundColor(isDark: isEditingDark)

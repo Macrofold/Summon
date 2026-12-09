@@ -153,7 +153,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             store: store,
             manager: self
         )
-        .applyAppTheme(store: store)
+        .applyAppTheme(store: store, cardId: cardId)
         let hosting = NSHostingView(rootView: contentView)
         hosting.frame = NSRect(origin: .zero, size: rect.size)
         hosting.autoresizingMask = [.width, .height]
@@ -574,6 +574,7 @@ private final class PinnedFloatingTooltipPanelController {
             SummonTooltipBubbleContent(
                 title: payload.title,
                 subtitle: payload.subtitle,
+                tags: payload.tags,
                 maxWidth: 260,
                 includeShadow: false
             )
@@ -790,7 +791,7 @@ private struct PinnedCardContentView: View {
                             cardType: card.cardType,
                             foregroundColor: fgColor,
                             isRunning: isRunning,
-                            runningGlowHex: store.settings.runningGlowColorHex,
+                            runningGlowHex: store.themeSettings(forProfileId: card.profileId).runningGlowColorHex,
                             isFocused: isPanelFocused || isHovering,
                             compact: isCompact,
                             showTypeLabel: showLumenTypeHeader,
@@ -1052,7 +1053,7 @@ private struct PinnedCardContentView: View {
                 workingDirectoryOverride: cfg.effectiveDirectory
             )
             let isRunning = store.isCardRunning(card)
-            let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+            let glowColor = ColorPalette.color(fromHex: store.themeSettings(forProfileId: card.profileId).runningGlowColorHex)
             EmbeddedTerminalView(
                 session: session,
                 workingDirectory: cfg.effectiveDirectory,

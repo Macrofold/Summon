@@ -33,16 +33,20 @@ import {
   SpatialZone,
   SpatialZoneTint,
   createDefaultLocalDeviceSettings,
+  createDefaultProfileThemeSettings,
   createFirstLaunchSnapshot,
   decodeLocalDeviceSettings,
   decodePortableSettings,
   decodeProfile,
+  decodeProfileThemeSettings,
   decodeSpatialZone,
   decodeCard,
   isCardLocalOverrideEmpty,
   isValidAssetId,
   newUpperUUID,
+  profileThemeSettingsFromCustomTheme,
 } from '../../shared/types';
+import { DEFAULT_THEME_ID, defaultRunningGlowHexForTheme } from '../../shared/themes';
 
 export interface SyncEntityMeta {
   syncEnabled: boolean;
@@ -91,6 +95,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   master_list_frame_json    TEXT NOT NULL,
   master_list_scroll_offset REAL NOT NULL DEFAULT 0,
   app_bindings_json         TEXT NOT NULL DEFAULT '[]',
+  theme_settings_json       TEXT,
   sync_enabled              INTEGER NOT NULL DEFAULT 1,
   server_rev                INTEGER NOT NULL DEFAULT 0,
   field_timestamps_json     TEXT NOT NULL DEFAULT '{}',
@@ -448,6 +453,7 @@ export class SummonSqliteStore {
       }
     };
     ensureCol('profiles', 'app_bindings_json', "TEXT NOT NULL DEFAULT '[]'");
+    ensureCol('profiles', 'theme_settings_json', 'TEXT');
     ensureCol('zones', 'tint', "TEXT NOT NULL DEFAULT 'neutral'");
     ensureCol('zones', 'is_minimized', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('zones', 'minimized_card_ids_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -554,8 +560,8 @@ export class SummonSqliteStore {
       // Upsert surviving rows before pruning removed IDs so ON DELETE CASCADE never wipes
       // machine-local card_local_overrides or card_drafts for cards that still exist.
       const upsertProfile = this.stmt(`
-        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, app_bindings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
+        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, app_bindings_json, theme_settings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
@@ -563,6 +569,7 @@ export class SummonSqliteStore {
           master_list_frame_json = excluded.master_list_frame_json,
           master_list_scroll_offset = excluded.master_list_scroll_offset,
           app_bindings_json = excluded.app_bindings_json,
+          theme_settings_json = excluded.theme_settings_json,
           extra_fields_json = excluded.extra_fields_json;
       `);
       const survivingProfileIds = new Set<string>();
@@ -577,6 +584,7 @@ export class SummonSqliteStore {
           JSON.stringify(p.masterListFrame),
           p.masterListScrollOffset,
           JSON.stringify(p.appBindings ?? []),
+          p.themeSettings ? JSON.stringify(p.themeSettings) : null,
           JSON.stringify(p._unknownFields ?? {})
         );
       }
@@ -851,12 +859,18 @@ export class SummonSqliteStore {
       return;
     }
     const nowMs = Date.now();
+    const existingThemeRow = this.stmt('SELECT theme_settings_json FROM profiles WHERE id = ?;').get(profile.id) as
+      | { theme_settings_json?: string | null }
+      | undefined;
+    const themeSettingsJson = profile.themeSettings
+      ? JSON.stringify(profile.themeSettings)
+      : (existingThemeRow?.theme_settings_json ?? JSON.stringify(createDefaultProfileThemeSettings()));
     this.stmt(`
       INSERT INTO profiles (
         id, name, created_at_ms, updated_at_ms, creation_order,
         master_list_frame_json, master_list_scroll_offset, app_bindings_json,
-        sync_enabled, server_rev, field_timestamps_json, extra_fields_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+        theme_settings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         updated_at_ms = excluded.updated_at_ms,
@@ -864,6 +878,7 @@ export class SummonSqliteStore {
         master_list_frame_json = excluded.master_list_frame_json,
         master_list_scroll_offset = excluded.master_list_scroll_offset,
         app_bindings_json = excluded.app_bindings_json,
+        theme_settings_json = excluded.theme_settings_json,
         sync_enabled = 1,
         server_rev = excluded.server_rev,
         field_timestamps_json = excluded.field_timestamps_json,
@@ -877,6 +892,7 @@ export class SummonSqliteStore {
       JSON.stringify(profile.masterListFrame),
       profile.masterListScrollOffset,
       JSON.stringify(profile.appBindings ?? []),
+      themeSettingsJson,
       meta.serverRev,
       JSON.stringify(meta.fieldTimestamps),
       JSON.stringify(profile._unknownFields ?? {})
@@ -1028,7 +1044,45 @@ export class SummonSqliteStore {
       const existingRow = this.stmt('SELECT payload_json FROM custom_themes WHERE id = ?;').get(theme.id) as
         | { payload_json?: string }
         | undefined;
+      let fallbackBase = DEFAULT_THEME_ID;
+      if (existingRow?.payload_json) {
+        try {
+          const removed = JSON.parse(existingRow.payload_json) as { baseThemeId?: string };
+          if (typeof removed.baseThemeId === 'string' && removed.baseThemeId) {
+            fallbackBase = removed.baseThemeId;
+          }
+        } catch {
+          // Ignore malformed theme JSON
+        }
+      }
       this.stmt('DELETE FROM custom_themes WHERE id = ?;').run(theme.id);
+      const profileRows = this.db.prepare('SELECT id, theme_settings_json FROM profiles;').all() as Array<{
+        id?: string;
+        theme_settings_json?: string | null;
+      }>;
+      for (const pRow of profileRows) {
+        if (!pRow.id || !pRow.theme_settings_json) continue;
+        try {
+          const parsedTheme = decodeProfileThemeSettings(JSON.parse(pRow.theme_settings_json));
+          if (parsedTheme && parsedTheme.themeId === theme.id) {
+            const reverted = {
+              ...parsedTheme,
+              themeId: fallbackBase,
+              surfaceEffect: 'themeDefault' as const,
+              runningGlowColorHex: defaultRunningGlowHexForTheme(fallbackBase),
+              themeOverrides: {},
+              hasUnsavedThemeEdits: false,
+            };
+            this.stmt('UPDATE profiles SET theme_settings_json = ?, updated_at_ms = ? WHERE id = ?;').run(
+              JSON.stringify(reverted),
+              Date.now(),
+              pRow.id
+            );
+          }
+        } catch {
+          // Ignore malformed profile theme JSON
+        }
+      }
       const settingsRow = this.stmt('SELECT payload_json FROM portable_settings WHERE singleton_id = 1;').get() as
         | { payload_json?: string }
         | undefined;
@@ -1036,13 +1090,6 @@ export class SummonSqliteStore {
         try {
           const parsed = JSON.parse(settingsRow.payload_json) as Record<string, unknown>;
           if (parsed.themeId === theme.id) {
-            let fallbackBase = 'studio';
-            if (existingRow?.payload_json) {
-              const removed = JSON.parse(existingRow.payload_json) as { baseThemeId?: string };
-              if (typeof removed.baseThemeId === 'string' && removed.baseThemeId) {
-                fallbackBase = removed.baseThemeId;
-              }
-            }
             parsed.themeId = fallbackBase;
             this.stmt('UPDATE portable_settings SET payload_json = ?, updated_at_ms = ? WHERE singleton_id = 1;').run(
               JSON.stringify(parsed),
@@ -1072,6 +1119,26 @@ export class SummonSqliteStore {
       Date.parse(theme.createdAt) || nowMs,
       Date.parse(theme.updatedAt) || nowMs
     );
+    const refreshed = profileThemeSettingsFromCustomTheme(theme);
+    const profileRows = this.db.prepare('SELECT id, theme_settings_json FROM profiles;').all() as Array<{
+      id?: string;
+      theme_settings_json?: string | null;
+    }>;
+    for (const pRow of profileRows) {
+      if (!pRow.id || !pRow.theme_settings_json) continue;
+      try {
+        const parsedTheme = decodeProfileThemeSettings(JSON.parse(pRow.theme_settings_json));
+        if (parsedTheme && parsedTheme.themeId === theme.id && !parsedTheme.hasUnsavedThemeEdits) {
+          this.stmt('UPDATE profiles SET theme_settings_json = ?, updated_at_ms = ? WHERE id = ?;').run(
+            JSON.stringify(refreshed),
+            nowMs,
+            pRow.id
+          );
+        }
+      } catch {
+        // Ignore malformed profile theme JSON
+      }
+    }
   }
 
   /** Applies pulled remote preferences (ergonomics always, activeAppearance when opted in, Windows shortcut). */
@@ -1095,8 +1162,14 @@ export class SummonSqliteStore {
     }
     let updatedPortable = false;
     if (meta.syncActiveAppearance && pref.activeAppearance && typeof pref.activeAppearance === 'object' && Object.keys(pref.activeAppearance).length > 0) {
-      current = { ...current, ...pref.activeAppearance, customThemes: [] };
-      updatedPortable = true;
+      if (pref.activeAppearance.appearancePreference !== undefined) {
+        current.appearancePreference = pref.activeAppearance.appearancePreference;
+        updatedPortable = true;
+      }
+      if (pref.activeAppearance.readingTextScale !== undefined) {
+        current.readingTextScale = pref.activeAppearance.readingTextScale;
+        updatedPortable = true;
+      }
     }
     if (pref.ergonomics && typeof pref.ergonomics === 'object') {
       if (pref.ergonomics.editorFrame !== undefined) {
@@ -1163,6 +1236,14 @@ export class SummonSqliteStore {
 
     const profiles: Profile[] = profileRows.map((r) => {
       const extras = parseUnknownFields(r.extra_fields_json);
+      let decodedTheme: ReturnType<typeof decodeProfileThemeSettings> = null;
+      if (typeof r.theme_settings_json === 'string' && r.theme_settings_json) {
+        try {
+          decodedTheme = decodeProfileThemeSettings(JSON.parse(r.theme_settings_json));
+        } catch {
+          decodedTheme = null;
+        }
+      }
       return {
         id: String(r.id),
         name: String(r.name),
@@ -1171,6 +1252,7 @@ export class SummonSqliteStore {
         masterListFrame: JSON.parse(String(r.master_list_frame_json)),
         masterListScrollOffset: Number(r.master_list_scroll_offset),
         appBindings: JSON.parse(String(r.app_bindings_json ?? '[]')),
+        ...(decodedTheme ? { themeSettings: decodedTheme } : {}),
         ...(extras ? { _unknownFields: extras } : {}),
       };
     });
@@ -1455,7 +1537,7 @@ export class SummonSqliteStore {
           entityType: 'workspace',
           entityId: profile.id,
           operation: 'upsert',
-          changedFields: ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+          changedFields: ['name', 'creationOrder', 'masterListFrame', 'appBindings', 'themeSettings'],
           payloadJSON: JSON.stringify(profile),
           baseRev: this.getProfileServerRev(profile.id),
           clientTimestampMs: nowMs,
@@ -1537,8 +1619,8 @@ export class SummonSqliteStore {
         INSERT INTO profiles (
           id, name, created_at_ms, updated_at_ms, creation_order,
           master_list_frame_json, master_list_scroll_offset, app_bindings_json,
-          sync_enabled, server_rev, field_timestamps_json, extra_fields_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
+          theme_settings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
@@ -1546,6 +1628,7 @@ export class SummonSqliteStore {
           master_list_frame_json = excluded.master_list_frame_json,
           master_list_scroll_offset = excluded.master_list_scroll_offset,
           app_bindings_json = excluded.app_bindings_json,
+          theme_settings_json = excluded.theme_settings_json,
           extra_fields_json = excluded.extra_fields_json;
       `).run(
       profile.id,
@@ -1556,6 +1639,7 @@ export class SummonSqliteStore {
       JSON.stringify(profile.masterListFrame),
       profile.masterListScrollOffset,
       JSON.stringify(profile.appBindings ?? []),
+      profile.themeSettings ? JSON.stringify(profile.themeSettings) : null,
       JSON.stringify(profile._unknownFields ?? {})
     );
   }

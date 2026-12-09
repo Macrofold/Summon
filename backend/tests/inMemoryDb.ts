@@ -566,13 +566,15 @@ export class InMemoryDbPool implements DbPool {
           master_list_frame: p[4] as WorkspaceRow['master_list_frame'],
           master_list_scroll_offset: Number(p[5]),
           app_bindings: (typeof p[6] === 'string' ? JSON.parse(p[6]) : p[6]) ?? [],
-          extra_fields: (p[7] as Record<string, unknown>) ?? {},
+          theme_settings:
+            p[7] == null ? null : ((typeof p[7] === 'string' ? JSON.parse(p[7]) : p[7]) as Record<string, unknown>),
+          extra_fields: (p[8] as Record<string, unknown>) ?? {},
           server_rev: 1,
-          field_timestamps: (p[8] as Record<string, unknown>) ?? {},
+          field_timestamps: (p[9] as Record<string, unknown>) ?? {},
           deleted_at: null,
           deleted_by_device_id: null,
-          created_at: String(p[9]),
-          updated_at: String(p[10])
+          created_at: String(p[10]),
+          updated_at: String(p[11])
         };
         this.state.workspaces.push(row);
         return [row];
@@ -588,12 +590,14 @@ export class InMemoryDbPool implements DbPool {
         w.master_list_frame = p[4] as WorkspaceRow['master_list_frame'];
         w.master_list_scroll_offset = Number(p[5]);
         w.app_bindings = (typeof p[6] === 'string' ? JSON.parse(p[6]) : p[6]) ?? [];
-        w.extra_fields = (p[7] as Record<string, unknown>) ?? {};
-        w.server_rev = Number(p[8]);
-        w.field_timestamps = (p[9] as Record<string, unknown>) ?? {};
+        w.theme_settings =
+          p[7] == null ? null : ((typeof p[7] === 'string' ? JSON.parse(p[7]) : p[7]) as Record<string, unknown>);
+        w.extra_fields = (p[8] as Record<string, unknown>) ?? {};
+        w.server_rev = Number(p[9]);
+        w.field_timestamps = (p[10] as Record<string, unknown>) ?? {};
         w.deleted_at = null;
         w.deleted_by_device_id = null;
-        w.updated_at = String(p[10]);
+        w.updated_at = String(p[11]);
         return [w];
       }
 

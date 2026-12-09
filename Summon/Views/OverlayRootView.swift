@@ -33,25 +33,26 @@ private struct OverlayThemedCanvasView: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
+        let profileTheme = store.activeThemeSettings
         let hasActiveBackdropBlur = !reduceTransparency
-            && store.settings.backdropBlurStyle != .none
-            && store.settings.backdropBlurIntensity >= 0.01
+            && profileTheme.backdropBlurStyle != .none
+            && profileTheme.backdropBlurIntensity >= 0.01
 
         ZStack(alignment: .topLeading) {
             // 1. Live behind-window frosted-glass blur (respecting macOS Reduce Transparency) + Light/Dark backdrop tint
             ZStack {
                 if !reduceTransparency {
                     BackdropBlurLayer(
-                        style: store.settings.backdropBlurStyle,
-                        intensity: store.settings.backdropBlurIntensity,
+                        style: profileTheme.backdropBlurStyle,
+                        intensity: profileTheme.backdropBlurIntensity,
                         isDark: theme.isDark
                     )
                     .allowsHitTesting(false)
                 }
 
                 theme.backdropScrim(
-                    lightIntensity: store.settings.backdropTintLight,
-                    darkIntensity: store.settings.backdropTintDark
+                    lightIntensity: profileTheme.backdropTintLight,
+                    darkIntensity: profileTheme.backdropTintDark
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismissBackdrop)
@@ -407,7 +408,7 @@ private struct TargetHighlightLayer: View {
                 )
                 TargetHighlightOverlayView(
                     frame: targetFrame,
-                    glowColorHex: store.settings.runningGlowColorHex,
+                    glowColorHex: store.activeThemeSettings.runningGlowColorHex,
                     isFlashing: isFlashing,
                     flashPulseVersion: store.flashPulseVersion
                 )
@@ -1123,38 +1124,85 @@ private struct ProfileSwitcherOverlayLayer: View {
 private struct ThemePickerOverlayLayer: View {
     let store: CanvasStore
     let onOpenSettings: () -> Void
+    @State private var studioRoute: ThemeStudioRoute = .overview
 
     var body: some View {
         if store.isThemePickerOpen {
             let usable = store.usableCanvasSize
             let bar = resolvedHudBarFrame(store: store, usableSize: usable)
-            let popoverWidth = min(448, max(320, usable.width - 32))
-            let maxHeight = min(640, max(280, usable.height - 72))
-            let x = max(12, min(usable.width - popoverWidth - 12, bar.midX - popoverWidth / 2))
+            let popoverWidth: CGFloat = {
+                switch studioRoute {
+                case .overview:
+                    return min(520, max(400, usable.width - 36))
+                case .edit:
+                    return min(640, max(480, usable.width - 48))
+                case .browse:
+                    return min(840, max(560, usable.width - 48))
+                }
+            }()
+            let maxHeight: CGFloat = {
+                switch studioRoute {
+                case .overview:
+                    return min(560, max(320, usable.height - 96))
+                case .edit:
+                    return min(660, max(420, usable.height - 96))
+                case .browse:
+                    return min(720, max(460, usable.height - 96))
+                }
+            }()
+            let estimatedHeight: CGFloat = {
+                switch studioRoute {
+                case .overview: return min(maxHeight, 430)
+                case .edit: return min(maxHeight, 640)
+                case .browse: return maxHeight
+                }
+            }()
+            let x = max(16, min(usable.width - popoverWidth - 16, bar.midX - popoverWidth / 2))
             let belowY = bar.maxY + 8
-            let y: CGFloat = (belowY + 340 <= usable.height - 12)
-                ? belowY
-                : max(12, bar.minY - min(maxHeight, 440) - 8)
+            let y: CGFloat = {
+                if belowY + estimatedHeight <= usable.height - 16 {
+                    return belowY
+                }
+                let aboveY = bar.minY - estimatedHeight - 8
+                if aboveY >= 16 {
+                    return aboveY
+                }
+                return max(16, min(usable.height - estimatedHeight - 16, belowY))
+            }()
 
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
                     .trackOverlayFocusSurface(.none, layerPriority: 52)
                     .onTapGesture {
+                        store.tooltipManager.hideAll()
                         store.isThemePickerOpen = false
                         if store.focusedSurface == .modal {
                             store.clearFocusedSurface()
                         }
                     }
 
-                OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
+                MaxHeightFittingLayout(maxHeight: maxHeight) {
+                    OverlayThemeQuickPopoverView(
+                        store: store,
+                        route: $studioRoute,
+                        availableSize: usable,
+                        onOpenSettings: onOpenSettings
+                    )
                     .frame(width: popoverWidth)
-                    .frame(maxHeight: maxHeight)
-                    .contentPanelSurface(cornerRadius: 16, elevation: 24, isFocused: true)
-                    .trackOverlayFocusSurface(.modal, layerPriority: 54)
-                    .offset(x: x, y: y)
+                }
+                .contentPanelSurface(cornerRadius: 16, elevation: 24, isFocused: true)
+                .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                .offset(x: x, y: y)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onAppear {
+                studioRoute = .overview
+            }
+            .onDisappear {
+                store.tooltipManager.hideAll()
+                studioRoute = .overview
+            }
         }
     }
 }

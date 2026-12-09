@@ -36,7 +36,7 @@ export type CardFieldGroup =
   | 'presets'
   | 'typePayload';
 
-export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame' | 'appBindings';
+export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame' | 'appBindings' | 'themeSettings';
 
 export type RevisionKind = 'auto' | 'named' | 'pre_restore' | 'conflict_backup' | 'pre_delete';
 

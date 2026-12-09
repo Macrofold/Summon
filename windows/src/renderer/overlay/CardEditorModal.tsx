@@ -2,7 +2,11 @@
 // Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
+import {
+  ALL_CARD_COLOR_PRESETS_WITH_DEFAULT,
+  PRESET_THEME_DEFAULT,
+  isLowContrast,
+} from '../../shared/colorPalette';
 import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
 import { resolveCardColorsForTheme } from '../../shared/themes';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
@@ -810,21 +814,26 @@ export const CardEditorModal: React.FC = () => {
             </div>
           )}
 
-          {/* Curated Adaptive Light/Dark Card Color Presets */}
+          {/* Curated Adaptive Light/Dark Card Color Presets (Default follows profile theme) */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            {CARD_COLOR_PRESETS.map((preset) => {
+            {ALL_CARD_COLOR_PRESETS_WITH_DEFAULT.map((preset) => {
+              const isThemeDefault = preset.id === PRESET_THEME_DEFAULT.id;
               const selected = card.colorPresetId === preset.id;
-              const swatchBg = resolvedTheme.isDark
-                ? (preset.darkBackgroundHex ?? preset.backgroundHex)
-                : preset.backgroundHex;
-              const swatchFg = resolvedTheme.isDark
-                ? (preset.darkForegroundHex ?? preset.foregroundHex)
-                : preset.foregroundHex;
+              const swatchBg = isThemeDefault
+                ? resolvedTheme.palette.panelSurfaceHex
+                : resolvedTheme.isDark
+                  ? (preset.darkBackgroundHex ?? preset.backgroundHex)
+                  : preset.backgroundHex;
+              const swatchFg = isThemeDefault
+                ? resolvedTheme.palette.textPrimaryHex
+                : resolvedTheme.isDark
+                  ? (preset.darkForegroundHex ?? preset.foregroundHex)
+                  : preset.foregroundHex;
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  title={preset.name}
+                  title={isThemeDefault ? 'Default (follows profile theme)' : preset.name}
                   onClick={() =>
                     void mutate({
                       type: 'updateCard',
@@ -832,15 +841,16 @@ export const CardEditorModal: React.FC = () => {
                       patch: {
                         backgroundColorHex: preset.backgroundHex,
                         foregroundColorHex: preset.foregroundHex,
-                        darkBackgroundColorHex: preset.darkBackgroundHex,
-                        darkForegroundColorHex: preset.darkForegroundHex,
+                        darkBackgroundColorHex: isThemeDefault ? null : (preset.darkBackgroundHex ?? null),
+                        darkForegroundColorHex: isThemeDefault ? null : (preset.darkForegroundHex ?? null),
                         colorPresetId: preset.id,
                       },
                     })
                   }
                   style={{
-                    width: 24,
+                    minWidth: isThemeDefault ? 54 : 24,
                     height: 24,
+                    padding: isThemeDefault ? '0 7px' : 0,
                     borderRadius: 7,
                     background: swatchBg,
                     border: selected ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
@@ -852,7 +862,7 @@ export const CardEditorModal: React.FC = () => {
                     fontWeight: 700,
                   }}
                 >
-                  A
+                  {isThemeDefault ? 'Default' : 'A'}
                 </button>
               );
             })}
@@ -862,15 +872,29 @@ export const CardEditorModal: React.FC = () => {
               <input
                 type="color"
                 value={resolvedColors.backgroundHex}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const wasDefault = card.colorPresetId === PRESET_THEME_DEFAULT.id;
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
                     patch: resolvedTheme.isDark
-                      ? { darkBackgroundColorHex: e.target.value, colorPresetId: null }
-                      : { backgroundColorHex: e.target.value, colorPresetId: null },
-                  })
-                }
+                      ? {
+                          ...(wasDefault
+                            ? {
+                                backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex,
+                                foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex,
+                              }
+                            : {}),
+                          darkBackgroundColorHex: e.target.value,
+                          colorPresetId: null,
+                        }
+                      : {
+                          ...(wasDefault ? { foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex } : {}),
+                          backgroundColorHex: e.target.value,
+                          colorPresetId: null,
+                        },
+                  });
+                }}
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
               />
             </label>
@@ -879,15 +903,30 @@ export const CardEditorModal: React.FC = () => {
               <input
                 type="color"
                 value={resolvedColors.foregroundHex}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const wasDefault = card.colorPresetId === PRESET_THEME_DEFAULT.id;
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
                     patch: resolvedTheme.isDark
-                      ? { darkForegroundColorHex: e.target.value, colorPresetId: null }
-                      : { foregroundColorHex: e.target.value, colorPresetId: null },
-                  })
-                }
+                      ? {
+                          ...(wasDefault
+                            ? {
+                                backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex,
+                                foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex,
+                                darkBackgroundColorHex: resolvedTheme.theme.dark.panelSurfaceHex,
+                              }
+                            : {}),
+                          darkForegroundColorHex: e.target.value,
+                          colorPresetId: null,
+                        }
+                      : {
+                          ...(wasDefault ? { backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex } : {}),
+                          foregroundColorHex: e.target.value,
+                          colorPresetId: null,
+                        },
+                  });
+                }}
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
               />
             </label>

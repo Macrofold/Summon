@@ -165,9 +165,8 @@ export function buildExportJson(params: {
       .filter((c) => c.profileId === targetId)
       .sort(compareCardsByTitleAndId);
     scopedAppearance = null;
-    const activeCustom = params.portableSettings.customThemes.find(
-      (t) => t.id === params.portableSettings.themeId
-    );
+    const targetThemeId = target.themeSettings?.themeId ?? params.portableSettings.themeId;
+    const activeCustom = params.portableSettings.customThemes.find((t) => t.id === targetThemeId);
     scopedCustomThemes = activeCustom ? [activeCustom] : [];
   }
 

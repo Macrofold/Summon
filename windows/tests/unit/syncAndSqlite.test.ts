@@ -1261,7 +1261,8 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     };
     expect(controller.applyMutation({ type: 'saveCustomTheme', theme: customTheme }).ok).toBe(true);
     expect(controller.applyMutation({ type: 'deleteCustomTheme', themeId: 'CUSTOM-NORD-1' }).ok).toBe(true);
-    expect(controller.getPortableSettings().themeId).toBe('nordic');
+    const activeAfterDelete = controller.getBootstrapState().profiles.find((p) => p.id === activeProfileId);
+    expect(activeAfterDelete?.themeSettings?.themeId).toBe('nordic');
 
     expect(
       controller.applyMutation({

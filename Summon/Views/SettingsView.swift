@@ -128,7 +128,7 @@ private struct SettingsThemedContent: View {
                 store.requestedSettingsTab = nil
             }
         }
-        .frame(minWidth: 680, idealWidth: 740, minHeight: 600, idealHeight: 700)
+        .frame(minWidth: 720, idealWidth: 860, minHeight: 600, idealHeight: 720)
         .background(resolvedTheme.panelSurface)
     }
 

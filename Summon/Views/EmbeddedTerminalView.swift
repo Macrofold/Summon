@@ -313,7 +313,7 @@ struct ExpandedTerminalCardView: View {
             workingDirectoryOverride: effective.effectiveDirectory
         )
         let isRunning = session.isProcessRunning
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
 
         FloatingOverlayWindow(
             store: store,

@@ -13,13 +13,18 @@ Because Summon floats over the user's entire workspace dozens of times a day, it
 
 ---
 
-## 2. Live Appearance Mode (`System` / `Light` / `Dark`)
+## 2. Live Appearance Mode (`System` / `Light` / `Dark`) & Per-Profile Theme Scope
 
-- Three explicit modes configurable in both **Settings → Themes & Appearance** and the **Overlay HUD Theme Popover**:
+- **App-Wide Appearance Mode (`System` / `Light` / `Dark`):** Configurable in both **Settings → Themes & Appearance** and the **Overlay HUD Theme Popover**:
   1. **System *(Default)*:** Follows the host OS appearance (macOS Appearance / Windows Personalization Light/Dark) **live in real time** without restarting Summon.
-  2. **Light:** Forces the active theme's Light palette regardless of OS setting.
-  3. **Dark:** Forces the active theme's Dark palette regardless of OS setting.
-- Switching Appearance Mode immediately updates the overlay canvas, Master List, Card Editor, Expanded Browser chrome, HUD controls, popovers, and Settings window.
+  2. **Light:** Forces Light palettes across profiles regardless of OS setting.
+  3. **Dark:** Forces Dark palettes across profiles regardless of OS setting.
+  - Switching Appearance Mode immediately updates the overlay canvas, Master List, Card Editor, Expanded Browser chrome, HUD controls, popovers, and Settings window.
+- **Per-Profile Themes (`ProfileThemeSettings`):** Theme selection and all Theme Studio customizations — active theme ID, surface finish (`surfaceEffect`), backdrop blur style & strength, Light/Dark backdrop tints, running/hover glow color, palette/corner-radius/font overrides, and unsaved edit state — are **scoped strictly to each Profile/Workspace**.
+  - Changing a theme or editing Theme Studio settings affects **only that profile**, leaving every other profile untouched.
+  - **Shared `My Themes` Library:** Saved custom themes (`customThemes`) stay shared across all profiles so any profile can apply them. Saving an in-place edit to a custom theme updates any sibling profile cleanly bound to that theme (without overwriting profiles that have unsaved edits), and deleting a custom theme safely reverts every profile referencing it back to its underlying `baseThemeId`.
+  - **Pinned Cards:** Detached pinned cards always render using their own card's owning profile theme (even when another profile is active on the main overlay).
+  - **Theme-Following Uncustomized Cards (`theme_default`):** Newly created cards across all 10 card types start on **`Theme Default` (`theme_default`)** with no static custom color stamped onto them. Changing a profile's theme (or editing its Panel Surface override in Theme Studio) automatically updates **every uncustomized card** in that profile in **both Light and Dark mode**, while cards given explicit custom colors or a named preset stay untouched. Selecting **`Default`** in Edit Card re-links any customized card back to its profile's theme.
 
 ---
 
@@ -104,11 +109,11 @@ To ensure Windows visual craft matches macOS smoothly without focus-loss grey-ou
 
 ## 7. Progressive-Disclosure Theme Studio (`Overview` / `Edit` / `Browse`)
 
-Shared identically between **Settings → Themes & Appearance** (full size, 3-column grid) and the **Overlay HUD Quick-Switcher Popover** (compact `428`-pt width, 2-column grid) so users can preview changes live over their real desktop:
+Shared identically between **Settings → Themes & Appearance** (`860 × 720` default window, 3-column grid) and the **Overlay HUD Quick-Switcher Popover** (route-sized: `520`-pt Overview hugging its exact content height with no extra whitespace or scrollbar, `640`-pt Edit Theme, and `840 × 720` 3-column Theme Library browser) so users can preview changes live over their real desktop without cramping:
 
 ### 7.1 Route 1 — Overview Hub
-- **Appearance Mode** quick toggle (`System` / `Light` / `Dark`) + live resolved caption (e.g., `"Following macOS · Dark"` or `"Following Windows · Light"`).
-- **Hero Active Theme Showcase Card:** Live mini-canvas thumbnail, active theme name, status pill (`Built-in` / `Saved` / `Custom` / `Modified`), surface material & blur spec pills, glow & tint summary, plus primary actions:
+- **Appearance Mode** quick toggle (`System` / `Light` / `Dark`) labeled as app-wide + live resolved caption (e.g., `"App-wide · Following macOS · Dark"` or `"App-wide · Following Windows · Light"`).
+- **Profile Theme Header & Hero Active Theme Showcase Card:** Explicitly names the profile being styled (`THEME · <PROFILE NAME>`), with an inline profile switcher in full Settings whenever `profiles.count > 1`. Shows a live mini-canvas thumbnail, active theme name, status pill (`Built-in` / `Saved` / `Custom` / `Modified`), surface material & blur spec pills, glow & tint summary, plus primary actions:
   - **`Change Theme`** → enters Browse view.
   - **`Edit Theme`** → enters Edit view.
   - **`Save` / `Save Theme…`** (shown whenever unsaved edits exist).
@@ -128,7 +133,7 @@ Ordered from most frequently tuned to advanced, updating the live overlay instan
    - **Title Font** segmented picker (`System`, `Editorial` serif, `Rounded`, `Mono`)
 
 ### 7.3 Route 3 — Change Theme Browser (`My Themes` vs. `Theme Library`)
-- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 27 built-in themes filterable by category: `All` — grouped into **Lumen Design System · 9** on top and **Classic Themes · 18** directly below — plus `Lumen`, `Editorial`, `Classics`, `Nature`, `Expressive`), paired with unified instant hover tooltips and a fixed live detail preview strip.
+- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 27 built-in themes filterable by category: `All` — grouped into **Lumen Design System · 9** on top and **Classic Themes · 18** directly below — plus `Lumen`, `Editorial`, `Classics`, `Nature`, `Expressive`), with instant wrapped hover tooltips (title, description, and subtle tags — no fixed bottom preview bar consuming vertical browsing space).
 - Selecting any built-in or saved custom theme applies its full configuration cleanly and clears unsaved edit state.
 
 ### 7.4 Custom Themes Lifecycle ("My Themes")

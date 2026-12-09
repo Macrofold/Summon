@@ -595,7 +595,7 @@ private final class AIChatImageThumbnailCache: @unchecked Sendable {
     }
 }
 
-// MARK: - Rich, Lightweight Native Chat Message Row (Claude Code / Codex / Orca Inspired)
+// MARK: - Rich, Lightweight Native Chat Message Row (Claude Code / Codex Parity)
 
 struct AIChatMessageRowView: View {
     let message: AITaskMessage

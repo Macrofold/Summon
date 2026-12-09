@@ -1,7 +1,7 @@
 // 10-layer Floating Spatial HUD Overlay Root with isolated Shift-snap <canvas>, hover description popover,
 // live Escape & Shift tracking, Expanded Browser chrome, modals, and deletion/clear-data confirmations.
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   adaptedCardFrame,
   floatingDescriptionFrame,
@@ -13,7 +13,7 @@ import {
 import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
 import { WorkspaceTrashPanel } from '../components/SyncAndHistoryViews';
-import { ThemeStudio } from '../components/ThemeStudio';
+import { ThemeStudio, ThemeStudioRoute } from '../components/ThemeStudio';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 import { CardEditorModal } from './CardEditorModal';
@@ -28,6 +28,54 @@ import { QuickJumpModal } from './QuickJumpModal';
 import { AITaskResultWindow } from './ai/AITaskResultWindow';
 import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
 import { SpatialZonesLayer } from './cards/SpatialZonesLayer';
+
+/** Isolated HUD Theme Studio popover whose dimensions expand per route (Overview -> Edit -> Browse). */
+const ThemePopoverOverlay: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [route, setRoute] = useState<ThemeStudioRoute>('overview');
+  const width =
+    route === 'browse'
+      ? 'min(840px, 94vw)'
+      : route === 'edit'
+      ? 'min(640px, 92vw)'
+      : 'min(520px, 92vw)';
+  const maxHeight =
+    route === 'browse'
+      ? 'min(720px, 88vh)'
+      : route === 'edit'
+      ? 'min(680px, 86vh)'
+      : 'min(640px, 86vh)';
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 840,
+        display: 'flex',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        padding: '48px 24px 24px',
+        background: 'rgba(0,0,0,0.22)',
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="summon-panel"
+        style={{
+          width,
+          maxHeight,
+          overflowY: 'auto',
+          padding: 16,
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <ThemeStudio compact onClose={onClose} onRouteChange={setRoute} />
+      </div>
+    </div>
+  );
+};
 
 /** GPU-tiled 16-pt Shift alignment grid & snap crosshair (zero canvas redraws or card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
@@ -547,11 +595,15 @@ export const OverlayRoot: React.FC = () => {
   const reducedMotion = useCanvasStore((s) => s.reducedMotion);
   const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
   const backdropSnapshotDataUrl = useCanvasStore((s) => s.backdropSnapshotDataUrl);
-  const backdropBlurStyle = useCanvasStore((s) => s.settings.backdropBlurStyle);
-  const backdropBlurIntensity = useCanvasStore((s) => s.settings.backdropBlurIntensity);
-  const backdropTintLight = useCanvasStore((s) => s.settings.backdropTintLight);
-  const backdropTintDark = useCanvasStore((s) => s.settings.backdropTintDark);
   const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const activeProfileTheme = useCanvasStore((s) => {
+    const active = s.profiles.find((p) => p.id === s.activeProfileId) ?? s.profiles[0];
+    return active?.themeSettings ?? s.settings;
+  });
+  const backdropBlurStyle = activeProfileTheme.backdropBlurStyle;
+  const backdropBlurIntensity = activeProfileTheme.backdropBlurIntensity;
+  const backdropTintLight = activeProfileTheme.backdropTintLight;
+  const backdropTintDark = activeProfileTheme.backdropTintDark;
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const cardTypePickerOpen = useCanvasStore((s) => s.cardTypePickerOpen);
   const profileModalOpen = useCanvasStore((s) => s.profileModalOpen);
@@ -861,34 +913,7 @@ export const OverlayRoot: React.FC = () => {
       )}
 
       {themePopoverOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 840,
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'flex-end',
-            padding: '28px 28px',
-            background: 'rgba(0,0,0,0.22)',
-          }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setThemePopoverOpen(false);
-          }}
-        >
-          <div
-            className="summon-panel"
-            style={{
-              width: 396,
-              maxHeight: 'min(640px, 86vh)',
-              overflowY: 'auto',
-              padding: 14,
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <ThemeStudio compact onClose={() => setThemePopoverOpen(false)} />
-          </div>
-        </div>
+        <ThemePopoverOverlay onClose={() => setThemePopoverOpen(false)} />
       )}
 
       {trashModalOpen && (

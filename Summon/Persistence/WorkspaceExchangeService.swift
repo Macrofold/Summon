@@ -322,7 +322,8 @@ public enum WorkspaceExchangeService {
                 .filter { $0.profileId == profileId }
                 .sorted(by: Card.compareByTitleAndID)
             scopedAppearance = nil
-            if let activeCustom = portableSettings.customThemes.first(where: { $0.id == portableSettings.themeId }) {
+            let targetThemeId = targetProfile.themeSettings?.themeId ?? portableSettings.themeId
+            if let activeCustom = portableSettings.customThemes.first(where: { $0.id == targetThemeId }) {
                 scopedCustomThemes = [activeCustom]
             } else {
                 scopedCustomThemes = []

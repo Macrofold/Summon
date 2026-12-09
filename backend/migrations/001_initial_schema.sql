@@ -77,6 +77,7 @@ CREATE TABLE workspaces (
     master_list_frame         JSONB NOT NULL,
     master_list_scroll_offset DOUBLE PRECISION NOT NULL DEFAULT 0,
     app_bindings              JSONB NOT NULL DEFAULT '[]',
+    theme_settings            JSONB,
     extra_fields              JSONB NOT NULL DEFAULT '{}',
     server_rev                BIGINT NOT NULL DEFAULT 1,
     field_timestamps          JSONB NOT NULL DEFAULT '{}',

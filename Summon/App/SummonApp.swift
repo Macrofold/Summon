@@ -87,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         overlayController.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
         }
+        store.onOpenSettings = { [weak self] initialTab in
+            self?.openSettingsWindow(initialTab: initialTab)
+        }
 
         statusBarController.onToggleOverlay = { [weak self] in
             self?.overlayController?.toggleOverlay()
@@ -382,8 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Summon Settings"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.minSize = NSSize(width: 640, height: 580)
-        window.setContentSize(NSSize(width: 700, height: 680))
+        window.minSize = NSSize(width: 720, height: 600)
+        window.setContentSize(NSSize(width: 860, height: 720))
         window.center()
         window.isReleasedWhenClosed = false
         window.level = .floating

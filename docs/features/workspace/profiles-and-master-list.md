@@ -20,6 +20,7 @@ Each Profile owns its own completely isolated workspace:
 - **Cards & Layout:** Every card belongs to exactly one `profileId` with its own canvas coordinates, visibility state, and `zIndex`.
 - **Reference Graph Boundary:** Live `@` references and derived **Used by** backlinks exist **strictly within a single profile**. Cross-profile live references are forbidden by design (ensuring profiles remain self-contained, deletable, and cleanly exportable).
 - **Master List State:** Each profile remembers its own Master List floating panel frame `(x, y, width, height)` and vertical pixel scroll offset.
+- **Theme & Surface Styling:** Each profile owns its own independent theme selection, physical surface finish, backdrop blur/tint, running-glow color, and Theme Studio overrides (`ProfileThemeSettings`). Changing a theme affects only that profile (and any uncustomized `theme_default` cards inside it), while **Appearance Mode** (`System`/`Light`/`Dark`) and the **My Themes** saved library remain shared across profiles.
 - **First-Launch Default:** On first launch with no existing store, Summon creates one empty profile named **`Personal`** and selects it as the active profile.
 
 ### 2.2 Profile Creation, Renaming & Deletion Rules

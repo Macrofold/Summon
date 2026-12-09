@@ -880,15 +880,16 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         XCTAssertEqual(prefStore.settings.editorFrame?.width, 720)
         XCTAssertEqual(prefStore.settings.recentCardTypes, [.terminal, .snippet, .browser])
 
-        // Activate the custom theme, then pull its remote deletion -> must fall back to its baseThemeId ("nord").
-        prefStore.settings.themeId = customTheme.id
+        // Activate the custom theme on the active profile, then pull its remote deletion -> must fall back to its baseThemeId ("nord").
+        prefStore.updateTheme(id: customTheme.id)
+        XCTAssertEqual(prefStore.activeThemeSettings.themeId, customTheme.id)
         prefStore.applyRemotePullChanges(
             SyncPullChanges(
                 customThemes: [PulledCustomThemeDelta(theme: customTheme, serverRev: 2, deletedAtMs: 1_700_000_000_000)]
             ),
             nextCursor: 21
         )
-        XCTAssertEqual(prefStore.settings.themeId, ThemeCatalog.nord.id)
+        XCTAssertEqual(prefStore.activeThemeSettings.themeId, ThemeCatalog.nord.id)
     }
 
     func testMixedDirtyPortableSettingsPersistencePurgedTrashAndAccountReset() throws {
@@ -898,7 +899,7 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         store.autosaveDebounceNanoseconds = 0
 
         // 1. Mixed dirty batch: edit a card AND change Theme Studio appearance in the same flush.
-        //    Portable settings must persist even when dirtyCardIds is non-empty!
+        //    Profile theme settings must persist even when dirtyCardIds is non-empty!
         let card = try store.tryCreateCard(ofType: .snippet, openInEditor: false).get()
         store.updateCardTitle(cardId: card.id, rawInput: "Mixed Batch Card")
         store.updateTheme(id: ThemeCatalog.nord.id)
@@ -910,9 +911,9 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         let reloadedPersistence = CanvasStorePersistence(baseDirectory: dir)
         let reloaded = CanvasStore(persistence: reloadedPersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
         reloaded.autosaveDebounceNanoseconds = 0
-        XCTAssertEqual(reloaded.settings.themeId, ThemeCatalog.nord.id)
-        XCTAssertEqual(reloaded.settings.backdropBlurIntensity, 0.75, accuracy: 0.001)
-        XCTAssertEqual(reloaded.settings.backdropTintDark, 0.42, accuracy: 0.001)
+        XCTAssertEqual(reloaded.activeThemeSettings.themeId, ThemeCatalog.nord.id)
+        XCTAssertEqual(reloaded.activeThemeSettings.backdropBlurIntensity, 0.75, accuracy: 0.001)
+        XCTAssertEqual(reloaded.activeThemeSettings.backdropTintDark, 0.42, accuracy: 0.001)
 
         // 2. Pulled `{ id, purged: true }` Trash tombstone decodes cleanly and removes stale local Trash row.
         reloaded.deleteCard(cardId: card.id)

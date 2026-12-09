@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Unified, movable, 8-edge-resizable Native AI Chat & Task Window (`EXP07`, `ai-task-cards.md` §4).
-/// Shared 1:1 by BOTH `AI Chat` and `AI Task` cards with Orca / Claude / Codex / Gemini / Grok parity:
+/// Shared 1:1 by BOTH `AI Chat` and `AI Task` cards with Claude / Codex / Gemini / Grok parity:
 /// - Rich GitHub-Flavored Markdown (`MarkdownUI`), collapsible Thinking & Tool timelines, inline images & chips
 /// - Bottom FIFO Pending Approval Dock directly above the input box (`1 of N`, `Deny`, `Approve`, `Approve All`)
 /// - Full-window file/image drag-and-drop + paperclip picker
@@ -934,59 +934,24 @@ struct AITaskResultWindowView: View {
 
     @ViewBuilder
     private func providerControlsBar(isBusy: Bool) -> some View {
-        let groups = store.aiAgentRegistry.groupedOptions(for: card.cardType)
         let cap = capability
-        let compactModelLabel = formatAIProviderDisplayName(
-            providerId: payload.providerId,
-            modelId: payload.modelId,
-            registry: store.aiAgentRegistry
-        )
 
         HStack(spacing: 6) {
-            // 1. Live Provider & Model Menu
-            Menu {
-                ForEach(groups, id: \.category) { group in
-                    Section(group.category.displayTitle) {
-                        ForEach(group.options) { opt in
-                            Button {
-                                store.updateCardAIOptions(
-                                    cardId: card.id,
-                                    providerId: opt.providerId,
-                                    modelId: opt.modelId
-                                )
-                            } label: {
-                                let isCurrent = canonicalizeAIProviderId(payload.providerId) == canonicalizeAIProviderId(opt.providerId)
-                                    && payload.modelId == opt.modelId
-                                HStack {
-                                    Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                    if isCurrent {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    PlatformBrandLogoView(providerId: payload.providerId, size: 13)
-                    Text(compactModelLabel)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(theme.textTertiary)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(theme.subtleFill))
-                .overlay(Capsule().strokeBorder(theme.border.opacity(0.55), lineWidth: 0.7))
+            // 1. Live Provider & Model Picker Popover
+            AIAgentModelPickerView(
+                cardType: card.cardType,
+                selectedProviderId: payload.providerId,
+                selectedModelId: payload.modelId,
+                store: store,
+                triggerStyle: .compactPill,
+                isDisabled: isBusy
+            ) { nextProvider, nextModel in
+                store.updateCardAIOptions(
+                    cardId: card.id,
+                    providerId: nextProvider,
+                    modelId: nextModel
+                )
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(isBusy)
-            .summonTooltip("Switch AI agent or model")
 
             // 2. Permission / Access Mode Selector (for CLI Agents)
             if !cap.supportedPermissionModes.isEmpty {

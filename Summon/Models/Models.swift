@@ -426,14 +426,11 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 
     public func effectiveDarkColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        if colorPresetId == ColorPalette.themeDefault.id {
+            return (theme.defaultDarkCardBackgroundHex, theme.defaultDarkCardForegroundHex)
+        }
         if let darkBg = darkBackgroundColorHex, let darkFg = darkForegroundColorHex {
             return (darkBg, darkFg)
-        }
-        if colorPresetId == ColorPalette.themeDefault.id {
-            return (
-                darkBackgroundColorHex ?? theme.defaultDarkCardBackgroundHex,
-                darkForegroundColorHex ?? theme.defaultDarkCardForegroundHex
-            )
         }
         if let preset = ColorPalette.preset(id: colorPresetId) {
             return (
@@ -481,6 +478,136 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+// MARK: - Per-Profile Theme Configuration
+
+/// Portable theme & surface configuration scoped to an individual `Profile` / workspace
+/// so changing or customizing a theme affects only that profile.
+public struct ProfileThemeSettings: Codable, Equatable, Hashable, Sendable {
+    public var themeId: String
+    public var surfaceEffect: SurfaceEffectPreference
+    public var backdropTintLight: Double
+    public var backdropTintDark: Double
+    public var backdropBlurStyle: BackdropBlurStyle
+    public var backdropBlurIntensity: Double
+    public var runningGlowColorHex: String
+    public var themeOverrides: ThemeOverrides
+    public var hasUnsavedThemeEdits: Bool
+
+    public init(
+        themeId: String = ThemeCatalog.defaultThemeId,
+        surfaceEffect: SurfaceEffectPreference = .themeDefault,
+        backdropTintLight: Double = AppSettings.defaultBackdropTintLight,
+        backdropTintDark: Double = AppSettings.defaultBackdropTintDark,
+        backdropBlurStyle: BackdropBlurStyle = AppSettings.defaultBackdropBlurStyle,
+        backdropBlurIntensity: Double = AppSettings.defaultBackdropBlurIntensity,
+        runningGlowColorHex: String? = nil,
+        themeOverrides: ThemeOverrides = ThemeOverrides(),
+        hasUnsavedThemeEdits: Bool = false
+    ) {
+        self.themeId = themeId
+        self.surfaceEffect = surfaceEffect
+        self.backdropTintLight = max(0.0, min(0.60, backdropTintLight))
+        self.backdropTintDark = max(0.0, min(0.60, backdropTintDark))
+        self.backdropBlurStyle = backdropBlurStyle
+        self.backdropBlurIntensity = max(0.0, min(1.0, backdropBlurIntensity))
+        let fallbackGlow = runningGlowColorHex ?? ThemeCatalog.theme(id: themeId).defaultRunningGlowHex
+        self.runningGlowColorHex = ColorPalette.normalizeHex(fallbackGlow)
+        self.themeOverrides = themeOverrides
+        self.hasUnsavedThemeEdits = hasUnsavedThemeEdits
+    }
+
+    public static func defaultSettings() -> ProfileThemeSettings {
+        ProfileThemeSettings()
+    }
+
+    public static func forBuiltInTheme(
+        id: String,
+        backdropBlurStyle: BackdropBlurStyle = AppSettings.defaultBackdropBlurStyle,
+        backdropBlurIntensity: Double = AppSettings.defaultBackdropBlurIntensity,
+        backdropTintLight: Double = AppSettings.defaultBackdropTintLight,
+        backdropTintDark: Double = AppSettings.defaultBackdropTintDark
+    ) -> ProfileThemeSettings {
+        let theme = ThemeCatalog.theme(id: id)
+        return ProfileThemeSettings(
+            themeId: theme.id,
+            surfaceEffect: .themeDefault,
+            backdropTintLight: backdropTintLight,
+            backdropTintDark: backdropTintDark,
+            backdropBlurStyle: backdropBlurStyle,
+            backdropBlurIntensity: backdropBlurIntensity,
+            runningGlowColorHex: theme.defaultRunningGlowHex,
+            themeOverrides: ThemeOverrides(),
+            hasUnsavedThemeEdits: false
+        )
+    }
+
+    public init(from custom: CustomTheme) {
+        self.init(
+            themeId: custom.id,
+            surfaceEffect: custom.surfaceEffect,
+            backdropTintLight: custom.backdropTintLight,
+            backdropTintDark: custom.backdropTintDark,
+            backdropBlurStyle: custom.backdropBlurStyle,
+            backdropBlurIntensity: custom.backdropBlurIntensity,
+            runningGlowColorHex: custom.runningGlowColorHex,
+            themeOverrides: custom.overrides,
+            hasUnsavedThemeEdits: false
+        )
+    }
+
+    public init(from settings: AppSettings) {
+        self.init(
+            themeId: settings.themeId,
+            surfaceEffect: settings.surfaceEffect,
+            backdropTintLight: settings.backdropTintLight,
+            backdropTintDark: settings.backdropTintDark,
+            backdropBlurStyle: settings.backdropBlurStyle,
+            backdropBlurIntensity: settings.backdropBlurIntensity,
+            runningGlowColorHex: settings.runningGlowColorHex,
+            themeOverrides: settings.themeOverrides,
+            hasUnsavedThemeEdits: settings.hasUnsavedThemeEdits
+        )
+    }
+
+    public init(from portable: PortableSettings) {
+        self.init(
+            themeId: portable.themeId,
+            surfaceEffect: portable.surfaceEffect,
+            backdropTintLight: portable.backdropTintLight,
+            backdropTintDark: portable.backdropTintDark,
+            backdropBlurStyle: portable.backdropBlurStyle,
+            backdropBlurIntensity: portable.backdropBlurIntensity,
+            runningGlowColorHex: portable.runningGlowColorHex,
+            themeOverrides: portable.themeOverrides,
+            hasUnsavedThemeEdits: portable.hasUnsavedThemeEdits
+        )
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let themeId = try c.decodeIfPresent(String.self, forKey: .themeId) ?? ThemeCatalog.defaultThemeId
+        let surfaceEffect = try c.decodeIfPresent(SurfaceEffectPreference.self, forKey: .surfaceEffect) ?? .themeDefault
+        let backdropTintLight = try c.decodeIfPresent(Double.self, forKey: .backdropTintLight) ?? AppSettings.defaultBackdropTintLight
+        let backdropTintDark = try c.decodeIfPresent(Double.self, forKey: .backdropTintDark) ?? AppSettings.defaultBackdropTintDark
+        let backdropBlurStyle = try c.decodeIfPresent(BackdropBlurStyle.self, forKey: .backdropBlurStyle) ?? AppSettings.defaultBackdropBlurStyle
+        let backdropBlurIntensity = try c.decodeIfPresent(Double.self, forKey: .backdropBlurIntensity) ?? AppSettings.defaultBackdropBlurIntensity
+        let runningGlowColorHex = try c.decodeIfPresent(String.self, forKey: .runningGlowColorHex)
+        let themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
+        let hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
+        self.init(
+            themeId: themeId,
+            surfaceEffect: surfaceEffect,
+            backdropTintLight: backdropTintLight,
+            backdropTintDark: backdropTintDark,
+            backdropBlurStyle: backdropBlurStyle,
+            backdropBlurIntensity: backdropBlurIntensity,
+            runningGlowColorHex: runningGlowColorHex,
+            themeOverrides: themeOverrides,
+            hasUnsavedThemeEdits: hasUnsavedThemeEdits
+        )
+    }
+}
+
 // MARK: - Profile
 
 public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
@@ -494,6 +621,7 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var masterListFrame: StoredRect
     public var masterListScrollOffset: Double
     public var appBindings: [AppBindingRule]
+    public var themeSettings: ProfileThemeSettings?
 
     public init(
         id: UUID = UUID(),
@@ -502,7 +630,8 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
         creationOrder: Int = 0,
         masterListFrame: StoredRect = StoredRect(x: 920, y: 48, width: 320, height: 520),
         masterListScrollOffset: Double = 0,
-        appBindings: [AppBindingRule] = []
+        appBindings: [AppBindingRule] = [],
+        themeSettings: ProfileThemeSettings? = nil
     ) {
         self.id = id
         self.name = name
@@ -511,6 +640,7 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.masterListFrame = masterListFrame
         self.masterListScrollOffset = masterListScrollOffset
         self.appBindings = appBindings
+        self.themeSettings = themeSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -523,6 +653,7 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
             ?? StoredRect(x: 920, y: 48, width: 320, height: 520)
         self.masterListScrollOffset = try c.decodeIfPresent(Double.self, forKey: .masterListScrollOffset) ?? 0
         self.appBindings = try c.decodeIfPresent([AppBindingRule].self, forKey: .appBindings) ?? []
+        self.themeSettings = try c.decodeIfPresent(ProfileThemeSettings.self, forKey: .themeSettings)
     }
 }
 
@@ -1373,7 +1504,8 @@ public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
             id: UUID(),
             name: "Personal",
             createdAt: Date(),
-            creationOrder: 0
+            creationOrder: 0,
+            themeSettings: .defaultSettings()
         )
         let settings = AppSettings(lastSelectedProfileId: personal.id)
         return CanvasStoreSnapshot(

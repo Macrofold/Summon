@@ -575,39 +575,22 @@ struct CardTypePickerModalView: View {
             }
 
         case .aiTask:
-            let groups = store.aiAgentRegistry.groupedOptions(for: .aiTask)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("Agent / Model")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
                         .frame(width: 96, alignment: .leading)
-                    PlatformBrandLogoView(providerId: aiProviderId, size: 17)
-                    Picker("", selection: Binding(
-                        get: { "\(aiProviderId)|\(aiModelId)" },
-                        set: { combined in
-                            let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
-                            if parts.count == 2 {
-                                aiProviderId = parts[0]
-                                aiModelId = parts[1]
-                            }
-                        }
-                    )) {
-                        let currentKey = "\(aiProviderId)|\(aiModelId)"
-                        let allKeys = Set(groups.flatMap(\.options).map(\.id))
-                        if !allKeys.contains(currentKey) {
-                            Text("\(aiProviderId) · \(aiModelId)").tag(currentKey)
-                        }
-                        ForEach(groups, id: \.category) { group in
-                            Section(group.category.displayTitle) {
-                                ForEach(group.options) { opt in
-                                    Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                        .tag(opt.id)
-                                }
-                            }
-                        }
+                    AIAgentModelPickerView(
+                        cardType: .aiTask,
+                        selectedProviderId: aiProviderId,
+                        selectedModelId: aiModelId,
+                        store: store,
+                        triggerStyle: .formField
+                    ) { nextProvider, nextModel in
+                        aiProviderId = nextProvider
+                        aiModelId = nextModel
                     }
-                    .labelsHidden()
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -655,37 +638,22 @@ struct CardTypePickerModalView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
 
         case .aiChat:
-            let groups = store.aiAgentRegistry.groupedOptions(for: .aiChat)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("Agent / Model")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
                         .frame(width: 96, alignment: .leading)
-                    PlatformBrandLogoView(providerId: aiProviderId, size: 17)
-                    Picker("", selection: Binding(
-                        get: { "\(aiProviderId)|\(aiModelId)" },
-                        set: { combined in
-                            let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
-                            if parts.count == 2 {
-                                aiProviderId = parts[0]
-                                aiModelId = parts[1]
-                            }
-                        }
-                    )) {
-                        let currentKey = "\(aiProviderId)|\(aiModelId)"
-                        let allKeys = Set(groups.flatMap(\.options).map(\.id))
-                        if !allKeys.contains(currentKey) {
-                            Text("\(aiProviderId) · \(aiModelId)").tag(currentKey)
-                        }
-                        ForEach(groups, id: \.category) { group in
-                            ForEach(group.options) { opt in
-                                Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                    .tag(opt.id)
-                            }
-                        }
+                    AIAgentModelPickerView(
+                        cardType: .aiChat,
+                        selectedProviderId: aiProviderId,
+                        selectedModelId: aiModelId,
+                        store: store,
+                        triggerStyle: .formField
+                    ) { nextProvider, nextModel in
+                        aiProviderId = nextProvider
+                        aiModelId = nextModel
                     }
-                    .labelsHidden()
                 }
                 HStack(spacing: 6) {
                     TextField("Working directory (~)", text: $aiWorkingDirectory)
@@ -945,11 +913,18 @@ struct CardTypePickerModalView: View {
                 selectedHex: activeBgHex,
                 onSelectHex: { hex in
                     if isEditingDark {
+                        if draftColorPresetId == ColorPalette.themeDefault.id {
+                            draftBackgroundHex = theme.defaultLightCardBackgroundHex
+                            draftForegroundHex = theme.defaultLightCardForegroundHex
+                        }
                         draftDarkBackgroundHex = hex
                         if draftDarkForegroundHex == nil {
                             draftDarkForegroundHex = ColorPalette.isDarkColor(hex) ? "#ECEEF4" : "#1D1D1F"
                         }
                     } else {
+                        if draftColorPresetId == ColorPalette.themeDefault.id {
+                            draftForegroundHex = theme.defaultLightCardForegroundHex
+                        }
                         draftBackgroundHex = hex
                     }
                     draftColorPresetId = nil
@@ -962,11 +937,18 @@ struct CardTypePickerModalView: View {
                 selectedHex: activeFgHex,
                 onSelectHex: { hex in
                     if isEditingDark {
+                        if draftColorPresetId == ColorPalette.themeDefault.id {
+                            draftBackgroundHex = theme.defaultLightCardBackgroundHex
+                            draftForegroundHex = theme.defaultLightCardForegroundHex
+                        }
                         draftDarkForegroundHex = hex
                         if draftDarkBackgroundHex == nil {
                             draftDarkBackgroundHex = effectiveDarkBg
                         }
                     } else {
+                        if draftColorPresetId == ColorPalette.themeDefault.id {
+                            draftBackgroundHex = theme.defaultLightCardBackgroundHex
+                        }
                         draftForegroundHex = hex
                     }
                     draftColorPresetId = nil

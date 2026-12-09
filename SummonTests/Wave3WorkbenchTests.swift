@@ -362,6 +362,9 @@ final class Wave3WorkbenchTests: XCTestCase {
             XCTAssertEqual(ThemeCatalog.theme(id: board.themeId).id, board.themeId, "\(board.id) paired theme must exist")
         }
 
+        let originalProfileId = try XCTUnwrap(store.activeProfileId)
+        XCTAssertEqual(store.themeSettings(forProfileId: originalProfileId).themeId, ThemeCatalog.defaultThemeId)
+
         let installResult = StarterBoardCatalog.installStarterBoard(
             StarterBoardCatalog.allBoards[0],
             into: store,
@@ -371,7 +374,20 @@ final class Wave3WorkbenchTests: XCTestCase {
         case .success(let res):
             XCTAssertEqual(res.importedCardCount, 9)
             XCTAssertTrue(store.hasCompletedOnboarding)
-            XCTAssertEqual(store.settings.themeId, "gridline")
+            XCTAssertEqual(store.activeThemeSettings.themeId, "gridline")
+            XCTAssertEqual(
+                store.themeSettings(forProfileId: originalProfileId).themeId,
+                ThemeCatalog.defaultThemeId,
+                "Applying a Starter Board's paired theme must only affect the installed profile"
+            )
+            // Every Starter Board card created with theme_default follows subsequent theme changes in both Light & Dark mode
+            let installedDefaultCards = store.activeProfileCardsSorted.filter { $0.colorPresetId == ColorPalette.themeDefault.id }
+            XCTAssertFalse(installedDefaultCards.isEmpty)
+            store.updateTheme(id: ThemeCatalog.goldenHour.id)
+            let goldenDark = store.activeTheme.resolve(for: .dark)
+            for card in installedDefaultCards {
+                XCTAssertEqual(card.resolvedColors(for: goldenDark).backgroundHex, goldenDark.defaultCardBackgroundHex)
+            }
         case .failure(let err):
             XCTFail("Installing Starter Board failed: \(err)")
         }

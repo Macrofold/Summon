@@ -21,6 +21,7 @@ import {
   LocalDeviceSettings,
   PortableSettings,
   Profile,
+  ProfileThemeSettings,
   SpatialZone,
   StoredRect,
   ValidatedImportPayload,
@@ -104,6 +105,7 @@ export type WorkspaceMutation =
   | { type: 'toggleCardVisibility'; cardId: string; usableSize: { width: number; height: number } }
   | { type: 'deleteCard'; cardId: string; forceRemoveReferences?: boolean }
   | { type: 'updatePortableSettings'; patch: Partial<PortableSettings> }
+  | { type: 'updateProfileTheme'; profileId?: string; patch: Partial<ProfileThemeSettings> }
   | { type: 'saveCustomTheme'; theme: CustomTheme }
   | { type: 'renameCustomTheme'; themeId: string; name: string }
   | { type: 'duplicateCustomTheme'; themeId: string }

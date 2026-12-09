@@ -55,10 +55,12 @@ import {
   PortableSettings,
   PortableStoreSnapshot,
   Profile,
+  ProfileThemeSettings,
   SpatialZone,
   ValidatedImportPayload,
   CARD_TYPE_META,
   clampNumber,
+  createDefaultProfileThemeSettings,
   decodeCard,
   decodeProfile,
   decodeSpatialZone,
@@ -67,8 +69,12 @@ import {
   isValidAssetId,
   newUpperUUID,
   normalizeSegments,
+  profileThemeSettingsFromCustomTheme,
+  profileThemeSettingsFromPortable,
+  resolveProfileThemeSettings,
 } from '../shared/types';
 import { PRESET_THEME_DEFAULT, getCardColorPreset, normalizeHex } from '../shared/colorPalette';
+import { DEFAULT_THEME_ID, defaultRunningGlowHexForTheme } from '../shared/themes';
 import {
   evaluatePlanCapacity,
   formatPlanLimitError,
@@ -142,13 +148,6 @@ export class WorkspaceController {
     suggestedAlternates: ['Alt+Space', 'Control+Shift+Space', 'Control+Alt+S'],
   };
   private pendingExternalImport: ValidatedImportPayload | null = null;
-  private lastUsedCardColor: {
-    backgroundColorHex: string;
-    foregroundColorHex: string;
-    darkBackgroundColorHex: string | null;
-    darkForegroundColorHex: string | null;
-    colorPresetId: string | null;
-  } | null = null;
 
   constructor(
     persistence: StorePersistence,
@@ -163,7 +162,10 @@ export class WorkspaceController {
     if (this.sqlite) {
       this.sqlite.importLegacyJsonIfEmpty();
       const loaded = this.sqlite.loadWorkspace();
-      this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+      this.portableSettings = loaded.portable.settings;
+      this.profiles = this.materializeMissingProfileThemes(
+        loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder)
+      );
       this.zonesById = {};
       for (const z of loaded.portable.zones ?? []) {
         this.zonesById[z.id] = z;
@@ -173,7 +175,6 @@ export class WorkspaceController {
         this.cardsById[c.id] = c;
       }
       this.rebuildIndexes();
-      this.portableSettings = loaded.portable.settings;
       this.portableUnknownFields = loaded.portable._unknownFields;
       this.localSettings = loaded.local;
 
@@ -192,7 +193,10 @@ export class WorkspaceController {
       };
     } else {
       const loaded = persistence.loadAll();
-      this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+      this.portableSettings = loaded.portable.settings;
+      this.profiles = this.materializeMissingProfileThemes(
+        loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder)
+      );
       this.zonesById = {};
       for (const z of loaded.portable.zones ?? []) {
         this.zonesById[z.id] = z;
@@ -202,7 +206,6 @@ export class WorkspaceController {
         this.cardsById[c.id] = c;
       }
       this.rebuildIndexes();
-      this.portableSettings = loaded.portable.settings;
       this.portableUnknownFields = loaded.portable._unknownFields;
       this.localSettings = loaded.local;
 
@@ -363,7 +366,10 @@ export class WorkspaceController {
   public reloadFromSqlite(): void {
     if (!this.sqlite) return;
     const loaded = this.sqlite.loadWorkspace();
-    this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+    this.portableSettings = loaded.portable.settings;
+    this.profiles = this.materializeMissingProfileThemes(
+      loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder)
+    );
     this.zonesById = {};
     for (const z of loaded.portable.zones ?? []) {
       this.zonesById[z.id] = z;
@@ -373,7 +379,6 @@ export class WorkspaceController {
       this.cardsById[c.id] = c;
     }
     this.rebuildIndexes();
-    this.portableSettings = loaded.portable.settings;
     this.localSettings = loaded.local;
     if (!this.profiles.some((p) => p.id === this.activeProfileId)) {
       this.activeProfileId = this.resolveInitialActiveProfileId();
@@ -421,6 +426,8 @@ export class WorkspaceController {
         return this.deleteCard(cmd.cardId, Boolean(cmd.forceRemoveReferences));
       case 'updatePortableSettings':
         return this.updatePortableSettings(cmd.patch);
+      case 'updateProfileTheme':
+        return this.updateProfileTheme(cmd.profileId ?? this.activeProfileId, cmd.patch);
       case 'saveCustomTheme':
         return this.saveCustomTheme(cmd.theme);
       case 'renameCustomTheme':
@@ -477,6 +484,7 @@ export class WorkspaceController {
       creationOrder: maxOrder + 1,
       masterListFrame: defaultMasterListFrame(usableSize),
       masterListScrollOffset: 0,
+      themeSettings: createDefaultProfileThemeSettings(),
     };
     this.profiles = [...this.profiles, profile];
     this.activeProfileId = profile.id;
@@ -489,7 +497,7 @@ export class WorkspaceController {
           'workspace',
           profile.id,
           'upsert',
-          ['name', 'creationOrder', 'masterListFrame'],
+          ['name', 'creationOrder', 'masterListFrame', 'themeSettings'],
           profile,
           0
         );
@@ -828,11 +836,12 @@ export class WorkspaceController {
     const maxZ = this.maxZByProfile.get(activeProfile.id) ?? 0;
     const frame = nextNewCardFrame(profileCardCount, usableSize, activeProfile.masterListFrame);
 
-    // Choose crisp visual defaults matching macOS CardBehaviorRegistry conventions;
-    // reuse last edited card color when present so repeated card creation matches user taste.
+    // Newly created cards always start with `"theme_default"` (dynamic theme-following surface)
+    // with `null` explicit dark hexes so changing the profile's theme updates every uncustomized card
+    // in both Light and Dark mode.
     const descriptor = getCardTypeDescriptor(cardType);
     const preset = getCardColorPreset(descriptor.defaultColorPresetId) ?? PRESET_THEME_DEFAULT;
-    const defaultColors = this.lastUsedCardColor ?? {
+    const defaultColors = {
       backgroundColorHex: preset.backgroundHex,
       foregroundColorHex: preset.foregroundHex,
       darkBackgroundColorHex: preset.id === PRESET_THEME_DEFAULT.id ? null : (preset.darkBackgroundHex ?? null),
@@ -956,6 +965,7 @@ export class WorkspaceController {
           ? normalizeHex(patch.darkForegroundColorHex)
           : null;
 
+    const isThemeDefault = (patch.colorPresetId ?? existing.colorPresetId) === PRESET_THEME_DEFAULT.id;
     const updated: Card = {
       ...existing,
       ...patch,
@@ -968,26 +978,10 @@ export class WorkspaceController {
       foregroundColorHex: patch.foregroundColorHex
         ? normalizeHex(patch.foregroundColorHex)
         : existing.foregroundColorHex,
-      darkBackgroundColorHex: nextDarkBg,
-      darkForegroundColorHex: nextDarkFg,
+      darkBackgroundColorHex: isThemeDefault ? null : nextDarkBg,
+      darkForegroundColorHex: isThemeDefault ? null : nextDarkFg,
       updatedAt: formatIso8601UtcSeconds(),
     };
-
-    if (
-      patch.backgroundColorHex !== undefined ||
-      patch.foregroundColorHex !== undefined ||
-      patch.darkBackgroundColorHex !== undefined ||
-      patch.darkForegroundColorHex !== undefined ||
-      patch.colorPresetId !== undefined
-    ) {
-      this.lastUsedCardColor = {
-        backgroundColorHex: updated.backgroundColorHex,
-        foregroundColorHex: updated.foregroundColorHex,
-        darkBackgroundColorHex: updated.darkBackgroundColorHex ?? null,
-        darkForegroundColorHex: updated.darkForegroundColorHex ?? null,
-        colorPresetId: updated.colorPresetId ?? null,
-      };
-    }
 
     if (patch.typePayload !== undefined) {
       const requireProse = updated.cardType === 'ai_task' || updated.cardType === 'launcher';
@@ -1269,6 +1263,68 @@ export class WorkspaceController {
     return { ok: true };
   }
 
+  private materializeMissingProfileThemes(profiles: Profile[]): Profile[] {
+    const fallback = profileThemeSettingsFromPortable(this.portableSettings);
+    return profiles.map((p) =>
+      p.themeSettings
+        ? p
+        : { ...p, themeSettings: { ...fallback, themeOverrides: { ...fallback.themeOverrides } } }
+    );
+  }
+
+  private updateProfileTheme(
+    profileId: string,
+    patch: Partial<ProfileThemeSettings>
+  ): WorkspaceMutationResult {
+    const idx = this.profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) return { ok: false, error: 'Profile not found.' };
+    const existingProfile = this.profiles[idx];
+    const current = resolveProfileThemeSettings(existingProfile, this.portableSettings);
+    const nextTheme: ProfileThemeSettings = {
+      ...current,
+      ...patch,
+      backdropTintLight:
+        patch.backdropTintLight !== undefined
+          ? clampNumber(patch.backdropTintLight, 0, 0.6)
+          : current.backdropTintLight,
+      backdropTintDark:
+        patch.backdropTintDark !== undefined
+          ? clampNumber(patch.backdropTintDark, 0, 0.6)
+          : current.backdropTintDark,
+      backdropBlurIntensity:
+        patch.backdropBlurIntensity !== undefined
+          ? clampNumber(patch.backdropBlurIntensity, 0, 1)
+          : current.backdropBlurIntensity,
+      runningGlowColorHex:
+        patch.runningGlowColorHex !== undefined
+          ? normalizeHex(patch.runningGlowColorHex)
+          : current.runningGlowColorHex,
+      themeOverrides: patch.themeOverrides !== undefined ? patch.themeOverrides : current.themeOverrides,
+    };
+    const updatedProfile: Profile = {
+      ...existingProfile,
+      themeSettings: nextTheme,
+    };
+    this.profiles = [...this.profiles.slice(0, idx), updatedProfile, ...this.profiles.slice(idx + 1)];
+    if (this.sqlite) {
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertProfileRow(updatedProfile);
+        this.enqueueSyncMutation(
+          'workspace',
+          updatedProfile.id,
+          'upsert',
+          ['themeSettings'],
+          updatedProfile,
+          this.sqlite!.getProfileServerRev(updatedProfile.id)
+        );
+      });
+    } else {
+      this.markDirty({ portable: true });
+    }
+    this.emitDelta({ kind: 'profileUpserted', profile: updatedProfile });
+    return { ok: true };
+  }
+
   private updatePortableSettings(patch: Partial<PortableSettings>): WorkspaceMutationResult {
     this.portableSettings = {
       ...this.portableSettings,
@@ -1325,28 +1381,48 @@ export class WorkspaceController {
     this.portableSettings = {
       ...this.portableSettings,
       customThemes: nextList,
-      themeId: clean.id,
-      surfaceEffect: clean.surfaceEffect,
-      backdropBlurStyle: clean.backdropBlurStyle,
-      backdropBlurIntensity: clean.backdropBlurIntensity,
-      backdropTintLight: clean.backdropTintLight,
-      backdropTintDark: clean.backdropTintDark,
-      runningGlowColorHex: clean.runningGlowColorHex,
-      themeOverrides: clean.overrides,
-      hasUnsavedThemeEdits: false,
     };
+
+    const refreshedTheme = profileThemeSettingsFromCustomTheme(clean);
+    const updatedProfiles: Profile[] = [];
+    this.profiles = this.profiles.map((p) => {
+      const current = resolveProfileThemeSettings(p, this.portableSettings);
+      if (p.id === this.activeProfileId || (current.themeId === clean.id && !current.hasUnsavedThemeEdits)) {
+        const nextProfile: Profile = {
+          ...p,
+          themeSettings: { ...refreshedTheme, themeOverrides: { ...refreshedTheme.themeOverrides } },
+        };
+        updatedProfiles.push(nextProfile);
+        return nextProfile;
+      }
+      return p;
+    });
+
     if (this.sqlite) {
       this.sqlite.runInTransaction(() => {
         const rev = this.sqlite!.getCustomThemeServerRev(clean.id);
         this.sqlite!.upsertCustomThemeRow(clean);
         this.sqlite!.savePortableSettingsRow(this.portableSettings);
         this.enqueueSyncMutation('custom_theme', clean.id, 'upsert', ['payload'], clean, rev);
-        this.enqueuePreferencesSyncMutation();
+        for (const p of updatedProfiles) {
+          this.sqlite!.upsertProfileRow(p);
+          this.enqueueSyncMutation(
+            'workspace',
+            p.id,
+            'upsert',
+            ['themeSettings'],
+            p,
+            this.sqlite!.getProfileServerRev(p.id)
+          );
+        }
       });
     } else {
       this.markDirty({ portable: true });
     }
     this.emitDelta({ kind: 'portableSettingsUpdated', settings: this.portableSettings });
+    for (const p of updatedProfiles) {
+      this.emitDelta({ kind: 'profileUpserted', profile: p });
+    }
     return { ok: true };
   }
 
@@ -1396,29 +1472,60 @@ export class WorkspaceController {
   private deleteCustomTheme(themeId: string): WorkspaceMutationResult {
     const removed = this.portableSettings.customThemes.find((t) => t.id === themeId);
     const nextList = this.portableSettings.customThemes.filter((t) => t.id !== themeId);
-    const activeThemeChanged = this.portableSettings.themeId === themeId;
-    const nextThemeId = activeThemeChanged
-      ? removed?.baseThemeId || 'studio'
-      : this.portableSettings.themeId;
+    const fallbackBase = removed?.baseThemeId || DEFAULT_THEME_ID;
+    const legacyThemeChanged = this.portableSettings.themeId === themeId;
     this.portableSettings = {
       ...this.portableSettings,
       customThemes: nextList,
-      themeId: nextThemeId,
+      themeId: legacyThemeChanged ? fallbackBase : this.portableSettings.themeId,
     };
+
+    const updatedProfiles: Profile[] = [];
+    this.profiles = this.profiles.map((p) => {
+      const current = resolveProfileThemeSettings(p, this.portableSettings);
+      if (current.themeId === themeId) {
+        const nextProfile: Profile = {
+          ...p,
+          themeSettings: {
+            ...current,
+            themeId: fallbackBase,
+            surfaceEffect: 'themeDefault',
+            runningGlowColorHex: defaultRunningGlowHexForTheme(fallbackBase),
+            themeOverrides: {},
+            hasUnsavedThemeEdits: false,
+          },
+        };
+        updatedProfiles.push(nextProfile);
+        return nextProfile;
+      }
+      return p;
+    });
+
     if (this.sqlite) {
       this.sqlite.runInTransaction(() => {
         const rev = this.sqlite!.getCustomThemeServerRev(themeId);
         this.sqlite!.deleteCustomThemeRow(themeId);
         this.sqlite!.savePortableSettingsRow(this.portableSettings);
         this.enqueueSyncMutation('custom_theme', themeId, 'delete', [], {}, rev);
-        if (activeThemeChanged) {
-          this.enqueuePreferencesSyncMutation();
+        for (const p of updatedProfiles) {
+          this.sqlite!.upsertProfileRow(p);
+          this.enqueueSyncMutation(
+            'workspace',
+            p.id,
+            'upsert',
+            ['themeSettings'],
+            p,
+            this.sqlite!.getProfileServerRev(p.id)
+          );
         }
       });
     } else {
       this.markDirty({ portable: true });
     }
     this.emitDelta({ kind: 'portableSettingsUpdated', settings: this.portableSettings });
+    for (const p of updatedProfiles) {
+      this.emitDelta({ kind: 'profileUpserted', profile: p });
+    }
     return { ok: true };
   }
 
@@ -1771,7 +1878,7 @@ export class WorkspaceController {
         'workspace',
         restoredProfile.id,
         'upsert',
-        ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+        ['name', 'creationOrder', 'masterListFrame', 'appBindings', 'themeSettings'],
         restoredProfile,
         0
       );
@@ -1961,15 +2068,35 @@ export class WorkspaceController {
         nextSettings.themeId.startsWith('custom-') &&
         !nextSettings.customThemes.some((t) => t.id === nextSettings.themeId)
       ) {
-        nextSettings.themeId = 'studio';
+        nextSettings.themeId = DEFAULT_THEME_ID;
       }
 
-      this.profiles = nextProfiles;
+      const prevActiveProfile = this.profiles.find((p) => p.id === this.activeProfileId) ?? this.profiles[0];
+      const prevActiveTheme = resolveProfileThemeSettings(prevActiveProfile, this.portableSettings);
+      const resolvedNextProfiles = nextProfiles.map((p) => {
+        if (!options.applyImportedActiveTheme) {
+          return { ...p, themeSettings: { ...prevActiveTheme, themeOverrides: { ...prevActiveTheme.themeOverrides } } };
+        }
+        const candidate = p.themeSettings
+          ? { ...p.themeSettings }
+          : envelope.appearance
+            ? profileThemeSettingsFromPortable(envelope.appearance)
+            : createDefaultProfileThemeSettings();
+        if (
+          candidate.themeId.startsWith('custom-') &&
+          !nextSettings.customThemes.some((t) => t.id === candidate.themeId)
+        ) {
+          candidate.themeId = DEFAULT_THEME_ID;
+        }
+        return { ...p, themeSettings: candidate };
+      });
+
+      this.profiles = resolvedNextProfiles;
       this.zonesById = nextZonesById;
       this.cardsById = nextCardsById;
       this.rebuildIndexes();
       this.portableSettings = nextSettings;
-      this.activeProfileId = nextProfiles[0].id;
+      this.activeProfileId = resolvedNextProfiles[0].id;
 
       // Preserve LocalDeviceSettings untouched except pruning stale overrides/drafts & updating active profile
       this.pruneOrphanLocalEntries();
@@ -2006,12 +2133,12 @@ export class WorkspaceController {
               this.enqueueSyncMutation('custom_theme', old.id, 'delete', [], {}, old.rev);
             }
           }
-          for (const p of nextProfiles) {
+          for (const p of this.profiles) {
             this.enqueueSyncMutation(
               'workspace',
               p.id,
               'upsert',
-              ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+              ['name', 'creationOrder', 'masterListFrame', 'appBindings', 'themeSettings'],
               p,
               this.sqlite!.getProfileServerRev(p.id)
             );
@@ -2095,38 +2222,39 @@ export class WorkspaceController {
       nextSettings.customThemes = mergedThemes;
     }
 
-    if (options.applyImportedActiveTheme) {
-      if (envelope.appearance) {
-        const targetThemeId =
-          themeIdRemap.get(envelope.appearance.themeId) ?? envelope.appearance.themeId;
-        nextSettings = {
-          ...nextSettings,
-          appearancePreference: envelope.appearance.appearancePreference,
-          themeId: targetThemeId,
-          surfaceEffect: envelope.appearance.surfaceEffect,
-          backdropTintLight: envelope.appearance.backdropTintLight,
-          backdropTintDark: envelope.appearance.backdropTintDark,
-          backdropBlurStyle: envelope.appearance.backdropBlurStyle,
-          backdropBlurIntensity: envelope.appearance.backdropBlurIntensity,
-          runningGlowColorHex: envelope.appearance.runningGlowColorHex,
-          themeOverrides: envelope.appearance.themeOverrides,
-        };
-      } else if (addedThemes.length === 1) {
-        // Single-profile export carrying 1 active custom theme (macOS parity)
-        const onlyTheme = addedThemes[0];
-        nextSettings = {
-          ...nextSettings,
-          themeId: onlyTheme.id,
-          surfaceEffect: onlyTheme.surfaceEffect,
-          backdropBlurStyle: onlyTheme.backdropBlurStyle,
-          backdropBlurIntensity: onlyTheme.backdropBlurIntensity,
-          backdropTintLight: onlyTheme.backdropTintLight,
-          backdropTintDark: onlyTheme.backdropTintDark,
-          runningGlowColorHex: onlyTheme.runningGlowColorHex,
-          themeOverrides: onlyTheme.overrides,
-          hasUnsavedThemeEdits: false,
-        };
+    const resolveImportedProfileTheme = (srcTheme?: ProfileThemeSettings | null): ProfileThemeSettings => {
+      if (!options.applyImportedActiveTheme) {
+        return createDefaultProfileThemeSettings();
       }
+      let candidate: ProfileThemeSettings;
+      if (srcTheme) {
+        candidate = { ...srcTheme, themeOverrides: { ...srcTheme.themeOverrides } };
+      } else if (envelope.appearance) {
+        candidate = profileThemeSettingsFromPortable(envelope.appearance);
+      } else if (addedThemes.length === 1) {
+        return profileThemeSettingsFromCustomTheme(addedThemes[0]);
+      } else {
+        return createDefaultProfileThemeSettings();
+      }
+      const remappedId = themeIdRemap.get(candidate.themeId) ?? candidate.themeId;
+      const matchedCustom = nextSettings.customThemes.find((t) => t.id === remappedId);
+      if (matchedCustom) {
+        if (!candidate.hasUnsavedThemeEdits) {
+          return profileThemeSettingsFromCustomTheme(matchedCustom);
+        }
+        return { ...candidate, themeId: matchedCustom.id };
+      }
+      if (remappedId.startsWith('custom-')) {
+        return { ...candidate, themeId: DEFAULT_THEME_ID };
+      }
+      return { ...candidate, themeId: remappedId };
+    };
+
+    if (options.applyImportedActiveTheme && envelope.appearance) {
+      nextSettings = {
+        ...nextSettings,
+        appearancePreference: envelope.appearance.appearancePreference,
+      };
     }
 
     const cardIdMap = new Map<string, string>();
@@ -2177,9 +2305,30 @@ export class WorkspaceController {
         insertedCards.push(cloned);
       }
 
+      let updatedActiveProfile: Profile | null = null;
+      if (options.applyImportedActiveTheme) {
+        const importedTheme = resolveImportedProfileTheme(envelope.profiles[0]?.themeSettings);
+        this.profiles = this.profiles.map((p) => {
+          if (p.id !== targetProfileId) return p;
+          updatedActiveProfile = { ...p, themeSettings: importedTheme };
+          return updatedActiveProfile;
+        });
+      }
+
       this.portableSettings = nextSettings;
       if (this.sqlite) {
         this.sqlite.runInTransaction(() => {
+          if (updatedActiveProfile) {
+            this.sqlite!.upsertProfileRow(updatedActiveProfile);
+            this.enqueueSyncMutation(
+              'workspace',
+              updatedActiveProfile.id,
+              'upsert',
+              ['themeSettings'],
+              updatedActiveProfile,
+              this.sqlite!.getProfileServerRev(updatedActiveProfile.id)
+            );
+          }
           for (const z of insertedZones) {
             this.sqlite!.upsertZoneRow(z);
             this.enqueueSyncMutation('zone', z.id, 'upsert', [...ZONE_SYNC_FIELD_GROUPS], z, 0);
@@ -2237,6 +2386,7 @@ export class WorkspaceController {
         id: newProfileId,
         name: uniqueName,
         creationOrder: nextOrder++,
+        themeSettings: resolveImportedProfileTheme(srcProfile.themeSettings),
       });
     }
 
@@ -2293,7 +2443,7 @@ export class WorkspaceController {
             'workspace',
             p.id,
             'upsert',
-            ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+            ['name', 'creationOrder', 'masterListFrame', 'appBindings', 'themeSettings'],
             p,
             0
           );

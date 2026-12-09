@@ -1,6 +1,12 @@
 import SwiftUI
 import AppKit
 
+enum ThemeStudioRoute: Equatable {
+    case overview
+    case edit
+    case browse
+}
+
 /// Progressive-disclosure Themes Studio shared by both **Settings → Themes & Appearance** (`compact: false`)
 /// and the **Floating Overlay HUD Popover** (`compact: true`):
 /// - **Overview**: Appearance Mode + Active Theme showcase card with **Edit Theme** and **Change Theme** actions.
@@ -10,12 +16,8 @@ import AppKit
 struct ThemeStudioView: View {
     let store: CanvasStore
     var compact: Bool = false
-
-    private enum StudioRoute: Equatable {
-        case overview
-        case edit
-        case browse
-    }
+    var externalRoute: Binding<ThemeStudioRoute>? = nil
+    var availablePopoverSize: CGSize? = nil
 
     private enum BrowserSourceFilter: String, CaseIterable, Identifiable {
         case myThemes = "My Themes"
@@ -35,113 +37,158 @@ struct ThemeStudioView: View {
         }
     }
 
-    @State private var route: StudioRoute = .overview
+    @State private var internalRoute: ThemeStudioRoute = .overview
     @State private var browserSource: BrowserSourceFilter = .library
     @State private var selectedLibraryCategory: ThemeCategory = .all
     @State private var editingColorSchemeTab: ColorScheme = .light
-    @State private var hoveredStyleDetail: StyleHoverDetail?
     @State private var nameSheetMode: NameSheetMode?
     @State private var justSavedBanner: Bool = false
 
     @Environment(\.resolvedTheme) private var resolvedTheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.summonTooltipManager) private var tooltipManager
+
+    private var activeRoute: ThemeStudioRoute {
+        externalRoute?.wrappedValue ?? internalRoute
+    }
+
+    private func setRoute(_ next: ThemeStudioRoute) {
+        tooltipManager?.hideAll()
+        if let externalRoute {
+            externalRoute.wrappedValue = next
+        } else {
+            internalRoute = next
+        }
+    }
+
+    private var isWideGallery: Bool {
+        if !compact { return true }
+        let usableW = availablePopoverSize?.width ?? 1280
+        return usableW >= 720
+    }
 
     private var themeColumns: [GridItem] {
-        if compact {
+        if isWideGallery {
             return [
-                GridItem(.flexible(), spacing: 10),
-                GridItem(.flexible(), spacing: 10)
+                GridItem(.flexible(), spacing: 12),
+                GridItem(.flexible(), spacing: 12),
+                GridItem(.flexible(), spacing: 12)
             ]
         }
         return [
-            GridItem(.flexible(), spacing: 12),
-            GridItem(.flexible(), spacing: 12),
-            GridItem(.flexible(), spacing: 12)
+            GridItem(.flexible(), spacing: 10),
+            GridItem(.flexible(), spacing: 10)
         ]
     }
 
-    private var compactPopoverHeight: CGFloat {
-        switch route {
-        case .overview: return 360
-        case .edit, .browse: return 550
+    /// Roomy height for scrollable Edit/Browse panes inside the HUD popover (never applied to Overview,
+    /// which sizes naturally to its content with zero extra whitespace or scrollbar).
+    private var compactScrollablePaneHeight: CGFloat {
+        let usableH = availablePopoverSize?.height ?? 860
+        switch activeRoute {
+        case .overview:
+            return min(540, max(320, usableH - 128))
+        case .edit:
+            return min(620, max(400, usableH - 128))
+        case .browse:
+            return min(680, max(440, usableH - 128))
         }
     }
 
     var body: some View {
-        ZStack {
-            Group {
-                switch route {
-                case .overview:
-                    overviewPane
-                case .edit:
-                    editorPane
-                case .browse:
-                    browserPane
-                }
-            }
-
-            // Inline modal card for Save Custom Theme / Rename (works seamlessly in both NSWindow and NSPopover!)
-            if let mode = nameSheetMode {
-                Color.black.opacity(resolvedTheme.isDark ? 0.50 : 0.28)
-                    .ignoresSafeArea()
-                    .onTapGesture { nameSheetMode = nil }
-
-                ThemeNamePromptCard(
-                    title: {
-                        switch mode {
-                        case .saveNew: return "Save Custom Theme"
-                        case .rename: return "Rename Theme"
-                        }
-                    }(),
-                    subtitle: {
-                        switch mode {
-                        case .saveNew: return "Adds this theme to My Themes with all current blur, tint, surface, glow, and color settings."
-                        case .rename: return "Enter a new name for this theme in My Themes."
-                        }
-                    }(),
-                    confirmTitle: {
-                        switch mode {
-                        case .saveNew: return "Save to My Themes"
-                        case .rename: return "Rename"
-                        }
-                    }(),
-                    initialName: {
-                        switch mode {
-                        case .saveNew(let suggested): return suggested
-                        case .rename(_, let current): return current
-                        }
-                    }(),
-                    compact: compact,
-                    onCancel: { nameSheetMode = nil },
-                    onConfirm: { enteredName in
-                        switch mode {
-                        case .saveNew:
-                            store.saveCurrentTheme(asNewName: enteredName)
-                            flashSavedConfirmation()
-                        case .rename(let id, _):
-                            store.renameCustomTheme(id: id, to: enteredName)
-                        }
-                        nameSheetMode = nil
-                    }
-                )
+        Group {
+            switch activeRoute {
+            case .overview:
+                overviewPane
+            case .edit:
+                editorPane
+            case .browse:
+                browserPane
             }
         }
         .frame(maxWidth: compact ? .infinity : nil)
-        .frame(height: compact ? compactPopoverHeight : nil)
+        .overlay {
+            // Inline modal card for Save Custom Theme / Rename (works seamlessly in both NSWindow and HUD Popover)
+            if let mode = nameSheetMode {
+                ZStack {
+                    Color.black.opacity(resolvedTheme.isDark ? 0.50 : 0.28)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .onTapGesture { nameSheetMode = nil }
+
+                    ThemeNamePromptCard(
+                        title: {
+                            switch mode {
+                            case .saveNew: return "Save Custom Theme"
+                            case .rename: return "Rename Theme"
+                            }
+                        }(),
+                        subtitle: {
+                            switch mode {
+                            case .saveNew: return "Adds this theme to My Themes with all current blur, tint, surface, glow, and color settings."
+                            case .rename: return "Enter a new name for this theme in My Themes."
+                            }
+                        }(),
+                        confirmTitle: {
+                            switch mode {
+                            case .saveNew: return "Save to My Themes"
+                            case .rename: return "Rename"
+                            }
+                        }(),
+                        initialName: {
+                            switch mode {
+                            case .saveNew(let suggested): return suggested
+                            case .rename(_, let current): return current
+                            }
+                        }(),
+                        compact: compact,
+                        onCancel: { nameSheetMode = nil },
+                        onConfirm: { enteredName in
+                            switch mode {
+                            case .saveNew:
+                                store.saveCurrentTheme(asNewName: enteredName)
+                                flashSavedConfirmation()
+                            case .rename(let id, _):
+                                store.renameCustomTheme(id: id, to: enteredName)
+                            }
+                            nameSheetMode = nil
+                        }
+                    )
+                }
+            }
+        }
         .onAppear {
             editingColorSchemeTab = resolvedTheme.colorScheme
             browserSource = store.activeSavedCustomTheme != nil ? .myThemes : .library
+        }
+        .onChange(of: activeRoute) { _, _ in
+            tooltipManager?.hideAll()
+        }
+        .onChange(of: browserSource) { _, _ in
+            tooltipManager?.hideAll()
+        }
+        .onChange(of: selectedLibraryCategory) { _, _ in
+            tooltipManager?.hideAll()
         }
     }
 
     // MARK: - 1. Overview Hub (Clean Active Theme Showcase)
 
     private var overviewPane: some View {
-        let isSavedCustom = store.activeSavedCustomTheme != nil
-        let isUnsavedCustom = store.settings.hasUnsavedThemeEdits
+        ViewThatFits(in: .vertical) {
+            overviewContent
+            ScrollView {
+                overviewContent
+                    .padding(.trailing, 3)
+            }
+        }
+    }
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
+    private var overviewContent: some View {
+        let profileTheme = store.activeThemeSettings
+        let isSavedCustom = store.activeSavedCustomTheme != nil
+        let isUnsavedCustom = profileTheme.hasUnsavedThemeEdits
+
+        return VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                 // Most frequently changed quick control right at the top
                 groupedCard(padding: compact ? 12 : 14) {
                     VStack(alignment: .leading, spacing: compact ? 8 : 10) {
@@ -161,19 +208,52 @@ struct ThemeStudioView: View {
                     }
                 }
 
-                // Hero Active Theme Showcase Card
+                // Hero Active Theme Showcase Card (scoped to active profile)
                 groupedCard(padding: compact ? 14 : 18) {
                     VStack(alignment: .leading, spacing: compact ? 12 : 16) {
-                        HStack(alignment: .top, spacing: compact ? 12 : 16) {
+                        HStack(alignment: .top, spacing: compact ? 14 : 16) {
                             heroThemePreview
-                                .frame(width: compact ? 136 : 214, height: compact ? 92 : 132)
+                                .frame(width: compact ? 156 : 214, height: compact ? 104 : 132)
 
-                            VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+                            VStack(alignment: .leading, spacing: compact ? 6 : 8) {
                                 HStack(spacing: 6) {
-                                    Text("CURRENT THEME")
+                                    Text("THEME · \(store.activeProfile.name.uppercased())")
                                         .font(.system(size: 9.5, weight: .semibold))
                                         .tracking(0.6)
                                         .foregroundStyle(resolvedTheme.textTertiary)
+                                        .lineLimit(1)
+
+                                    if !compact && store.profiles.count > 1 {
+                                        Menu {
+                                            ForEach(store.profiles) { profile in
+                                                Button {
+                                                    store.switchProfile(to: profile.id)
+                                                } label: {
+                                                    if profile.id == store.activeProfileId {
+                                                        Label(profile.name, systemImage: "checkmark")
+                                                    } else {
+                                                        Text(profile.name)
+                                                    }
+                                                }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Text("Switch")
+                                                    .font(.system(size: 9.5, weight: .semibold))
+                                                Image(systemName: "chevron.up.chevron.down")
+                                                    .font(.system(size: 8, weight: .semibold))
+                                            }
+                                            .foregroundStyle(resolvedTheme.textSecondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(resolvedTheme.panelSurface.opacity(0.9)))
+                                            .overlay(Capsule().strokeBorder(resolvedTheme.border, lineWidth: 0.7))
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .menuIndicator(.hidden)
+                                        .fixedSize()
+                                        .summonTooltip("Choose which profile's theme to view or edit")
+                                    }
 
                                     Spacer()
 
@@ -181,36 +261,41 @@ struct ThemeStudioView: View {
                                 }
 
                                 Text(store.activeThemeDisplayName)
-                                    .font(LumenFontRegistry.displayFont(size: compact ? 16 : 20, traits: resolvedTheme.traits, weight: .bold))
+                                    .font(LumenFontRegistry.displayFont(size: compact ? 17 : 20, traits: resolvedTheme.traits, weight: .bold))
                                     .foregroundStyle(resolvedTheme.textPrimary)
                                     .lineLimit(2)
 
                                 Text(activeThemeSubtitle)
-                                    .font(LumenFontRegistry.uiFont(size: compact ? 11 : 12))
+                                    .font(LumenFontRegistry.uiFont(size: compact ? 11.5 : 12))
                                     .foregroundStyle(resolvedTheme.textSecondary)
                                     .lineLimit(2)
                                     .fixedSize(horizontal: false, vertical: true)
-
-                                Spacer(minLength: 2)
 
                                 HStack(spacing: 5) {
                                     specPill(
                                         icon: resolvedTheme.effectiveMaterialStyle.symbolName,
                                         text: resolvedTheme.effectiveMaterialStyle.displayName
                                     )
+                                    .summonTooltip(
+                                        resolvedTheme.effectiveMaterialStyle.displayName,
+                                        subtitle: resolvedTheme.effectiveMaterialStyle.detailedDescription,
+                                        tags: resolvedTheme.effectiveMaterialStyle.tags
+                                    )
                                     specPill(
-                                        icon: store.settings.backdropBlurStyle.symbolName,
-                                        text: store.settings.backdropBlurStyle == .none
+                                        icon: profileTheme.backdropBlurStyle.symbolName,
+                                        text: profileTheme.backdropBlurStyle == .none
                                             ? "No Blur"
-                                            : "\(store.settings.backdropBlurStyle.displayName) \(Int(round(store.settings.backdropBlurIntensity * 100)))%"
+                                            : "\(profileTheme.backdropBlurStyle.displayName) \(Int(round(profileTheme.backdropBlurIntensity * 100)))%"
                                     )
                                     .summonTooltip(
-                                        store.settings.backdropBlurStyle.displayName,
-                                        subtitle: store.settings.backdropBlurStyle.detailedDescription
+                                        profileTheme.backdropBlurStyle.displayName,
+                                        subtitle: profileTheme.backdropBlurStyle.detailedDescription,
+                                        tags: profileTheme.backdropBlurStyle.tags
                                     )
                                 }
+                                .padding(.top, 2)
                             }
-                            .frame(maxWidth: .infinity, minHeight: compact ? 92 : 132, alignment: .topLeading)
+                            .frame(maxWidth: .infinity, minHeight: compact ? 104 : 132, alignment: .topLeading)
                         }
 
                         Divider().overlay(resolvedTheme.border)
@@ -220,15 +305,15 @@ struct ThemeStudioView: View {
                                 HStack(spacing: 10) {
                                     HStack(spacing: 5) {
                                         Circle()
-                                            .fill(ColorPalette.color(fromHex: store.settings.runningGlowColorHex))
+                                            .fill(ColorPalette.color(fromHex: profileTheme.runningGlowColorHex))
                                             .frame(width: 8, height: 8)
-                                            .shadow(color: ColorPalette.color(fromHex: store.settings.runningGlowColorHex).opacity(0.6), radius: 3)
+                                            .shadow(color: ColorPalette.color(fromHex: profileTheme.runningGlowColorHex).opacity(0.6), radius: 3)
                                         Text("Glow")
                                             .font(LumenFontRegistry.uiFont(size: 11))
                                             .foregroundStyle(resolvedTheme.textSecondary)
                                     }
 
-                                    Text("Tint: \(Int(round(store.settings.backdropTintLight * 100)))% L · \(Int(round(store.settings.backdropTintDark * 100)))% D")
+                                    Text("Tint: \(Int(round(profileTheme.backdropTintLight * 100)))% L · \(Int(round(profileTheme.backdropTintDark * 100)))% D")
                                         .font(LumenFontRegistry.monoFont(size: 10.5, weight: .regular))
                                         .foregroundStyle(resolvedTheme.textSecondary)
 
@@ -245,7 +330,7 @@ struct ThemeStudioView: View {
                                 HStack(spacing: 8) {
                                     Button {
                                         browserSource = store.activeSavedCustomTheme != nil ? .myThemes : .library
-                                        route = .browse
+                                        setRoute(.browse)
                                     } label: {
                                         Label("Change Theme", systemImage: "square.grid.2x2")
                                             .frame(maxWidth: .infinity)
@@ -254,7 +339,7 @@ struct ThemeStudioView: View {
 
                                     Button {
                                         editingColorSchemeTab = resolvedTheme.colorScheme
-                                        route = .edit
+                                        setRoute(.edit)
                                     } label: {
                                         Label("Edit Theme", systemImage: "slider.horizontal.3")
                                             .frame(maxWidth: .infinity)
@@ -267,15 +352,15 @@ struct ThemeStudioView: View {
                                 HStack(spacing: 12) {
                                     HStack(spacing: 5) {
                                         Circle()
-                                            .fill(ColorPalette.color(fromHex: store.settings.runningGlowColorHex))
+                                            .fill(ColorPalette.color(fromHex: profileTheme.runningGlowColorHex))
                                             .frame(width: 9, height: 9)
-                                            .shadow(color: ColorPalette.color(fromHex: store.settings.runningGlowColorHex).opacity(0.6), radius: 3)
+                                            .shadow(color: ColorPalette.color(fromHex: profileTheme.runningGlowColorHex).opacity(0.6), radius: 3)
                                         Text("Glow")
                                             .font(LumenFontRegistry.uiFont(size: 11.5))
                                             .foregroundStyle(resolvedTheme.textSecondary)
                                     }
 
-                                    Text("Tint: \(Int(round(store.settings.backdropTintLight * 100)))% L · \(Int(round(store.settings.backdropTintDark * 100)))% D")
+                                    Text("Tint: \(Int(round(profileTheme.backdropTintLight * 100)))% L · \(Int(round(profileTheme.backdropTintDark * 100)))% D")
                                         .font(LumenFontRegistry.monoFont(size: 11, weight: .regular))
                                         .foregroundStyle(resolvedTheme.textSecondary)
                                 }
@@ -293,7 +378,7 @@ struct ThemeStudioView: View {
 
                                 Button {
                                     browserSource = store.activeSavedCustomTheme != nil ? .myThemes : .library
-                                    route = .browse
+                                    setRoute(.browse)
                                 } label: {
                                     Label("Change Theme", systemImage: "square.grid.2x2")
                                 }
@@ -301,7 +386,7 @@ struct ThemeStudioView: View {
 
                                 Button {
                                     editingColorSchemeTab = resolvedTheme.colorScheme
-                                    route = .edit
+                                    setRoute(.edit)
                                 } label: {
                                     Label("Edit Theme", systemImage: "slider.horizontal.3")
                                 }
@@ -336,28 +421,27 @@ struct ThemeStudioView: View {
 
                         Button(store.settings.customThemes.isEmpty ? "Browse" : "View") {
                             browserSource = store.settings.customThemes.isEmpty ? .library : .myThemes
-                            route = .browse
+                            setRoute(.browse)
                         }
                         .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     }
                 }
             }
-            .padding(.top, 2)
-            .padding(.bottom, 6)
-        }
+            .padding(.vertical, 2)
     }
 
     // MARK: - 2. Edit Theme Panel (All Theme Controls, Ordered Most Common → Advanced)
 
     private var editorPane: some View {
+        let profileTheme = store.activeThemeSettings
         let isSavedCustom = store.activeSavedCustomTheme != nil
-        let isModified = store.settings.hasUnsavedThemeEdits
+        let isModified = profileTheme.hasUnsavedThemeEdits
 
         return VStack(alignment: .leading, spacing: 0) {
             // Sticky HIG Header Bar: Back (left), Identity & Status (middle), Revert / Menu / Save (right)
             HStack(spacing: 8) {
                 Button {
-                    route = .overview
+                    setRoute(.overview)
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
@@ -421,7 +505,7 @@ struct ThemeStudioView: View {
                         Divider()
                         Button("Delete Theme", role: .destructive) {
                             store.deleteCustomTheme(id: saved.id)
-                            route = .overview
+                            setRoute(.overview)
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -458,7 +542,7 @@ struct ThemeStudioView: View {
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(resolvedTheme.textPrimary)
                                     Spacer()
-                                    Text(store.settings.backdropBlurStyle.shortDescription)
+                                    Text(profileTheme.backdropBlurStyle.shortDescription)
                                         .font(.system(size: 10))
                                         .foregroundStyle(resolvedTheme.textSecondary)
                                         .lineLimit(1)
@@ -473,7 +557,7 @@ struct ThemeStudioView: View {
                                     spacing: 6
                                 ) {
                                     ForEach(BackdropBlurStyle.allCases) { style in
-                                        let selected = (store.settings.backdropBlurStyle == style)
+                                        let selected = (profileTheme.backdropBlurStyle == style)
                                         Button {
                                             store.updateBackdropBlurStyle(style)
                                         } label: {
@@ -498,23 +582,23 @@ struct ThemeStudioView: View {
                                             )
                                         }
                                         .buttonStyle(.plain)
-                                        .summonTooltip(style.displayName, subtitle: style.detailedDescription)
+                                        .summonTooltip(style.displayName, subtitle: style.detailedDescription, tags: style.tags)
                                         .accessibilityLabel("\(style.displayName). \(style.detailedDescription)")
                                         .accessibilityAddTraits(selected ? .isSelected : [])
                                     }
                                 }
                             }
 
-                            if store.settings.backdropBlurStyle != .none {
+                            if profileTheme.backdropBlurStyle != .none {
                                 sliderRow(
                                     label: "Blur Strength",
                                     value: Binding(
-                                        get: { store.settings.backdropBlurIntensity },
+                                        get: { store.activeThemeSettings.backdropBlurIntensity },
                                         set: { store.updateBackdropBlurIntensity($0) }
                                     ),
                                     range: 0.0...1.0,
                                     step: 0.02,
-                                    valueText: "\(Int(round(store.settings.backdropBlurIntensity * 100)))%"
+                                    valueText: "\(Int(round(profileTheme.backdropBlurIntensity * 100)))%"
                                 )
                             }
 
@@ -532,23 +616,23 @@ struct ThemeStudioView: View {
                             sliderRow(
                                 label: "Tint (Light)",
                                 value: Binding(
-                                    get: { store.settings.backdropTintLight },
+                                    get: { store.activeThemeSettings.backdropTintLight },
                                     set: { store.updateBackdropTintLight($0) }
                                 ),
                                 range: 0.0...0.50,
                                 step: 0.01,
-                                valueText: "\(Int(round(store.settings.backdropTintLight * 100)))%"
+                                valueText: "\(Int(round(profileTheme.backdropTintLight * 100)))%"
                             )
 
                             sliderRow(
                                 label: "Tint (Dark)",
                                 value: Binding(
-                                    get: { store.settings.backdropTintDark },
+                                    get: { store.activeThemeSettings.backdropTintDark },
                                     set: { store.updateBackdropTintDark($0) }
                                 ),
                                 range: 0.0...0.50,
                                 step: 0.01,
-                                valueText: "\(Int(round(store.settings.backdropTintDark * 100)))%"
+                                valueText: "\(Int(round(profileTheme.backdropTintDark * 100)))%"
                             )
                         }
                     }
@@ -562,11 +646,10 @@ struct ThemeStudioView: View {
                             SurfaceEffectPickerView(
                                 activeMaterial: resolvedTheme.effectiveMaterialStyle,
                                 themeSignatureMaterial: store.activeBaseBuiltInTheme.traits.materialStyle,
-                                compact: compact,
+                                compact: !isWideGallery,
                                 onSelect: { material in
                                     store.updateSurfaceMaterial(material)
-                                },
-                                onHoverChanged: { _ in }
+                                }
                             )
 
                             if resolvedTheme.effectiveMaterialStyle.supportsPointerSheen {
@@ -587,7 +670,7 @@ struct ThemeStudioView: View {
                                     cardType: .terminal,
                                     foregroundColor: resolvedTheme.textPrimary,
                                     isRunning: true,
-                                    runningGlowHex: store.settings.runningGlowColorHex,
+                                    runningGlowHex: profileTheme.runningGlowColorHex,
                                     compact: compact
                                 )
 
@@ -615,7 +698,7 @@ struct ThemeStudioView: View {
                                         return Array(list.prefix(6))
                                     }()
                                     ForEach(glowSwatches, id: \.self) { hex in
-                                        let selected = ColorPalette.normalizeHex(store.settings.runningGlowColorHex) == hex
+                                        let selected = ColorPalette.normalizeHex(profileTheme.runningGlowColorHex) == hex
                                         Button {
                                             store.updateRunningGlowColor(hex: hex)
                                         } label: {
@@ -634,7 +717,7 @@ struct ThemeStudioView: View {
                                     ColorPicker(
                                         "",
                                         selection: Binding(
-                                            get: { ColorPalette.color(fromHex: store.settings.runningGlowColorHex) },
+                                            get: { ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex) },
                                             set: { store.updateRunningGlowColor(hex: ColorPalette.hexString(from: $0)) }
                                         ),
                                         supportsOpacity: false
@@ -663,7 +746,7 @@ struct ThemeStudioView: View {
                     ) {
                         let isEditingDark = (editingColorSchemeTab == .dark)
                         let basePalette = store.activeBaseBuiltInTheme.palette(for: editingColorSchemeTab)
-                        let ov = store.settings.themeOverrides
+                        let ov = profileTheme.themeOverrides
 
                         VStack(spacing: 9) {
                             colorOverrideRow(
@@ -728,8 +811,8 @@ struct ThemeStudioView: View {
                         title: "Shape & Typography",
                         subtitle: compact ? nil : "Fine-tune card corner roundness and heading typeface."
                     ) {
-                        let currentRadius = store.settings.themeOverrides.cardCornerRadius ?? Double(store.activeBaseBuiltInTheme.traits.cardCornerRadius)
-                        let currentFont = store.settings.themeOverrides.titleFontStyle ?? store.activeBaseBuiltInTheme.traits.titleFont
+                        let currentRadius = profileTheme.themeOverrides.cardCornerRadius ?? Double(store.activeBaseBuiltInTheme.traits.cardCornerRadius)
+                        let currentFont = profileTheme.themeOverrides.titleFontStyle ?? store.activeBaseBuiltInTheme.traits.titleFont
 
                         VStack(alignment: .leading, spacing: 11) {
                             HStack(spacing: 10) {
@@ -755,7 +838,7 @@ struct ThemeStudioView: View {
                                     .foregroundStyle(resolvedTheme.textSecondary)
                                     .frame(width: 34, alignment: .trailing)
 
-                                if store.settings.themeOverrides.cardCornerRadius != nil {
+                                if profileTheme.themeOverrides.cardCornerRadius != nil {
                                     Button("Reset") {
                                         store.updateThemeOverrides { $0.cardCornerRadius = nil }
                                     }
@@ -793,25 +876,22 @@ struct ThemeStudioView: View {
                 .padding(.trailing, 3)
             }
         }
+        .frame(height: compact ? compactScrollablePaneHeight : nil)
     }
 
     // MARK: - 3. Change Theme Browser (My Themes vs Theme Library)
 
     private var browserPane: some View {
-        let customOverride: ThemeMaterialStyle? = store.settings.surfaceEffect == .themeDefault
+        let profileTheme = store.activeThemeSettings
+        let customOverride: ThemeMaterialStyle? = profileTheme.surfaceEffect == .themeDefault
             ? nil
             : resolvedTheme.effectiveMaterialStyle
-        let activeDetail = StyleHoverDetail.forTheme(
-            store.activeTheme,
-            scheme: resolvedTheme.colorScheme,
-            customMaterialOverride: customOverride
-        )
 
         return VStack(alignment: .leading, spacing: 10) {
             // Sticky Header: Back (left), My Themes vs Theme Library filter (right)
             HStack(spacing: 8) {
                 Button {
-                    route = .overview
+                    setRoute(.overview)
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
@@ -822,11 +902,10 @@ struct ThemeStudioView: View {
                 }
                 .buttonStyle(SummonSecondaryButtonStyle(compact: true))
 
-                if !compact {
-                    Text("Change Theme")
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(resolvedTheme.textPrimary)
-                }
+                Text("Change Theme · \(store.activeProfile.name)")
+                    .font(.system(size: compact ? 13 : 14.5, weight: .semibold))
+                    .foregroundStyle(resolvedTheme.textPrimary)
+                    .lineLimit(1)
 
                 Spacer()
 
@@ -836,7 +915,7 @@ struct ThemeStudioView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: compact ? 248 : 272)
+                .frame(width: compact ? 256 : 272)
                 .controlSize(.small)
             }
 
@@ -876,7 +955,7 @@ struct ThemeStudioView: View {
                                     SummonMonoEyebrow(text: "Lumen Design System · \(ThemeCatalog.lumenThemes.count)")
                                     Spacer()
                                 }
-                                LazyVGrid(columns: themeColumns, spacing: compact ? 10 : 12) {
+                                LazyVGrid(columns: themeColumns, spacing: isWideGallery ? 12 : 10) {
                                     ForEach(ThemeCatalog.lumenThemes) { appTheme in
                                         libraryThemeTile(appTheme, customOverride: customOverride)
                                     }
@@ -891,7 +970,7 @@ struct ThemeStudioView: View {
                                     SummonMonoEyebrow(text: "Classic Themes · \(ThemeCatalog.classicThemes.count)")
                                     Spacer()
                                 }
-                                LazyVGrid(columns: themeColumns, spacing: compact ? 10 : 12) {
+                                LazyVGrid(columns: themeColumns, spacing: isWideGallery ? 12 : 10) {
                                     ForEach(ThemeCatalog.classicThemes) { appTheme in
                                         libraryThemeTile(appTheme, customOverride: customOverride)
                                     }
@@ -899,7 +978,7 @@ struct ThemeStudioView: View {
                             }
                         } else {
                             let filtered = ThemeCatalog.themes(in: selectedLibraryCategory)
-                            LazyVGrid(columns: themeColumns, spacing: compact ? 10 : 12) {
+                            LazyVGrid(columns: themeColumns, spacing: isWideGallery ? 12 : 10) {
                                 ForEach(filtered) { appTheme in
                                     libraryThemeTile(appTheme, customOverride: customOverride)
                                 }
@@ -925,7 +1004,7 @@ struct ThemeStudioView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 300)
                         Button {
-                            route = .edit
+                            setRoute(.edit)
                         } label: {
                             Label("Customize Current Theme", systemImage: "slider.horizontal.3")
                         }
@@ -936,36 +1015,26 @@ struct ThemeStudioView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: themeColumns, spacing: compact ? 10 : 12) {
+                        LazyVGrid(columns: themeColumns, spacing: isWideGallery ? 12 : 10) {
                             ForEach(store.settings.customThemes) { custom in
                                 let materialized = custom.materializedTheme()
-                                let isSelected = (store.settings.themeId == custom.id)
+                                let isSelected = (profileTheme.themeId == custom.id)
                                 ZStack(alignment: .topTrailing) {
                                     ThemePreviewCardView(
                                         appTheme: materialized,
                                         previewScheme: resolvedTheme.colorScheme,
                                         isSelected: isSelected,
                                         activeMaterialOverride: nil,
-                                        compact: compact,
+                                        compact: !isWideGallery,
                                         onSelect: {
                                             store.updateTheme(id: custom.id)
-                                        },
-                                        onHoverChanged: { hovering in
-                                            if hovering {
-                                                hoveredStyleDetail = StyleHoverDetail.forTheme(
-                                                    materialized,
-                                                    scheme: resolvedTheme.colorScheme
-                                                )
-                                            } else if hoveredStyleDetail?.title == materialized.name {
-                                                hoveredStyleDetail = nil
-                                            }
                                         }
                                     )
 
                                     Menu {
                                         Button("Edit Theme") {
                                             store.updateTheme(id: custom.id)
-                                            route = .edit
+                                            setRoute(.edit)
                                         }
                                         Button("Rename…") {
                                             nameSheetMode = .rename(themeId: custom.id, currentName: custom.name)
@@ -994,39 +1063,24 @@ struct ThemeStudioView: View {
                     }
                 }
             }
-
-            StyleHoverInspectorBar(
-                detail: hoveredStyleDetail ?? activeDetail,
-                isHoveredPreview: hoveredStyleDetail != nil
-            )
         }
         .padding(.top, 2)
+        .frame(height: compact ? compactScrollablePaneHeight : nil)
     }
 
     // MARK: - Helpers & Reusable Lumen Building Blocks
 
     @ViewBuilder
     private func libraryThemeTile(_ appTheme: AppTheme, customOverride: ThemeMaterialStyle?) -> some View {
-        let isSelected = (store.settings.themeId == appTheme.id && store.activeSavedCustomTheme == nil)
+        let isSelected = (store.activeThemeSettings.themeId == appTheme.id && store.activeSavedCustomTheme == nil)
         ThemePreviewCardView(
             appTheme: appTheme,
             previewScheme: resolvedTheme.colorScheme,
             isSelected: isSelected,
             activeMaterialOverride: isSelected ? customOverride : nil,
-            compact: compact,
+            compact: !isWideGallery,
             onSelect: {
                 store.updateTheme(id: appTheme.id)
-            },
-            onHoverChanged: { hovering in
-                if hovering {
-                    hoveredStyleDetail = StyleHoverDetail.forTheme(
-                        appTheme,
-                        scheme: resolvedTheme.colorScheme,
-                        customMaterialOverride: isSelected ? customOverride : nil
-                    )
-                } else if hoveredStyleDetail?.title == appTheme.name {
-                    hoveredStyleDetail = nil
-                }
             }
         )
     }
@@ -1050,7 +1104,7 @@ struct ThemeStudioView: View {
     }
 
     private var heroThemePreview: some View {
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
         let cardR = min(14, max(6, resolvedTheme.traits.cardCornerRadius * 0.72))
 
         return ZStack(alignment: .topLeading) {
@@ -1167,7 +1221,7 @@ struct ThemeStudioView: View {
         if let saved = store.activeSavedCustomTheme {
             return "Saved custom theme based on \(ThemeCatalog.theme(id: saved.baseThemeId).name)."
         }
-        if store.settings.hasUnsavedThemeEdits {
+        if store.activeThemeSettings.hasUnsavedThemeEdits {
             return "Unsaved custom edits over \(store.activeBaseBuiltInTheme.name)."
         }
         return store.activeBaseBuiltInTheme.tagline
@@ -1175,9 +1229,9 @@ struct ThemeStudioView: View {
 
     private var modeStatusCaption: String {
         switch store.settings.appearancePreference {
-        case .system: return "Following macOS (\(resolvedTheme.isDark ? "Dark" : "Light"))"
-        case .light: return "Always Light"
-        case .dark: return "Always Dark"
+        case .system: return "App-wide · Following macOS (\(resolvedTheme.isDark ? "Dark" : "Light"))"
+        case .light: return "App-wide · Always Light"
+        case .dark: return "App-wide · Always Dark"
         }
     }
 

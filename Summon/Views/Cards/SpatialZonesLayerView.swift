@@ -42,6 +42,7 @@ private struct SpatialZoneItemView: View {
     @State private var dragStartMembers: Set<UUID> = []
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.hasActiveWindowBackdropBlur) private var hasActiveWindowBackdropBlur
 
     private var activeDragDelta: CGSize {
         if let drag = store.activeZoneDrag, drag.zoneId == zone.id {
@@ -86,8 +87,10 @@ private struct SpatialZoneItemView: View {
 
         ZStack(alignment: .topLeading) {
             // 1. Clean Lumen flat hairline frame OR translucent frosted blurred Zone Surface (for glass themes).
+            // Skip redundant per-zone CABackdropLayer/NSVisualEffectView when the full overlay already blurs the desktop,
+            // preventing overlapping backdrop-layer flicker and extra GPU compositing passes on profile open.
             ZStack {
-                if !isCleanFlat && !reduceTransparency {
+                if !isCleanFlat && !reduceTransparency && !hasActiveWindowBackdropBlur {
                     #if DIRECT_DISTRIBUTION
                     OpticalBackdropBlurRepresentable(
                         style: .clearFrost,
@@ -280,7 +283,7 @@ private struct SpatialZoneItemView: View {
         HStack(spacing: 6) {
             if badge.isActiveOrAttention {
                 Circle()
-                    .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.settings.runningGlowColorHex))
+                    .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex))
                     .frame(width: 7, height: 7)
             }
 
@@ -321,7 +324,7 @@ private struct SpatialZoneItemView: View {
             HStack(spacing: 4) {
                 if badge.isActiveOrAttention {
                     Circle()
-                        .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.settings.runningGlowColorHex))
+                        .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex))
                         .frame(width: 7, height: 7)
                 }
                 Image(systemName: "rectangle.stack")

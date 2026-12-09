@@ -166,7 +166,7 @@ final class GeometryAndLayoutTests: XCTestCase {
     func testBrowserURLNormalizationAndExpandedFrame() {
         XCTAssertEqual(BrowserSession.normalizedURLString("google.com"), "https://google.com")
         XCTAssertEqual(BrowserSession.normalizedURLString("localhost:3000"), "http://localhost:3000")
-        XCTAssertEqual(BrowserSession.normalizedURLString("https://github.com/stablyai/orca"), "https://github.com/stablyai/orca")
+        XCTAssertEqual(BrowserSession.normalizedURLString("https://github.com/Macrofold/Summon"), "https://github.com/Macrofold/Summon")
         XCTAssertEqual(BrowserSession.resolvedNavigationURL(from: "swift term").host, "www.google.com")
 
         let expanded = GeometryAdapter.adaptedBrowserExpandedFrame(stored: nil, usableSize: CGSize(width: 1280, height: 800))

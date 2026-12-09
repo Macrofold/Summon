@@ -23,7 +23,7 @@ struct OnboardingStarterBoardView: View {
         self.isFirstRun = isFirstRun
         self.onOpenSettings = onOpenSettings
         self.onDismiss = onDismiss
-        self._applyBoardTheme = State(initialValue: isFirstRun)
+        self._applyBoardTheme = State(initialValue: true)
     }
 
     var body: some View {
@@ -111,7 +111,7 @@ struct OnboardingStarterBoardView: View {
                     .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
 
-                Toggle("Apply board’s paired theme", isOn: $applyBoardTheme)
+                Toggle("Apply board’s paired theme to this profile", isOn: $applyBoardTheme)
                     .toggleStyle(.checkbox)
                     .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)

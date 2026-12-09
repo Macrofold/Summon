@@ -1907,4 +1907,135 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(pulledTrash).toContainEqual({ id: cardPurge, purged: true });
     expect(pulledTrash).toContainEqual({ id: cardRestore, purged: true });
   });
+
+  it('syncs and field-merges per-profile themeSettings independently of workspace name updates', async () => {
+    const h = createHarness();
+    const now = new Date('2026-12-06T12:00:00Z');
+    const nowSec = Math.floor(now.getTime() / 1000);
+    h.setClaims('tok-theme', {
+      sub: 'auth0|per-profile-theme',
+      email: 'theme@example.com',
+      emailVerified: true,
+      displayName: 'Theme User',
+      authTimeSeconds: nowSec
+    });
+
+    const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-theme' });
+    const userId = String((me.json.user as Record<string, unknown>).id);
+    await h.grantCloudSync(userId);
+    const devA = '40000000-0000-4000-8000-000000000001';
+    const devB = '40000000-0000-4000-8000-000000000002';
+    const wsId = '40000000-0000-4000-8000-000000000010';
+
+    const initialTheme = {
+      themeId: 'golden-hour',
+      surfaceEffect: 'themeDefault',
+      backdropTintLight: 0.2,
+      backdropTintDark: 0.25,
+      backdropBlurStyle: 'none',
+      backdropBlurIntensity: 0.5,
+      runningGlowColorHex: '#D9480F',
+      themeOverrides: {},
+      hasUnsavedThemeEdits: false
+    };
+
+    const createRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '40000000-0000-4000-8000-000000000101',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['name', 'creationOrder', 'masterListFrame', 'themeSettings'],
+            payload: {
+              name: 'Life',
+              creationOrder: 0,
+              masterListFrame: { x: 900, y: 48, width: 320, height: 520 },
+              themeSettings: initialTheme
+            }
+          }
+        ]
+      }
+    });
+    expect(createRes.status).toBe(200);
+
+    // Device A renames workspace while Device B concurrently changes its themeSettings at baseRev 1
+    const renameRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '40000000-0000-4000-8000-000000000102',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 1000).toISOString(),
+            changedFields: ['name'],
+            payload: { name: 'Personal Focus' }
+          }
+        ]
+      }
+    });
+    expect(renameRes.status).toBe(200);
+
+    const updatedTheme = {
+      ...initialTheme,
+      themeId: 'gridline',
+      backdropBlurStyle: 'clearFrost',
+      backdropBlurIntensity: 0.65,
+      runningGlowColorHex: '#2B5BFF'
+    };
+    const themeRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devB,
+      body: {
+        mutations: [
+          {
+            mutationId: '40000000-0000-4000-8000-000000000103',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 2000).toISOString(),
+            changedFields: ['themeSettings'],
+            payload: { themeSettings: updatedTheme }
+          }
+        ]
+      }
+    });
+    expect(themeRes.status).toBe(200);
+
+    // Pull must preserve BOTH the new name AND the new per-profile themeSettings
+    const pullRes = await h.request({
+      method: 'GET',
+      path: '/v1/sync/pull',
+      query: { cursor: '0', limit: '50' },
+      token: 'tok-theme',
+      deviceId: devA
+    });
+    expect(pullRes.status).toBe(200);
+    const pulledWorkspaces = (pullRes.json.changes as { workspaces: Array<Record<string, unknown>> }).workspaces;
+    expect(pulledWorkspaces).toHaveLength(1);
+    expect(pulledWorkspaces[0].name).toBe('Personal Focus');
+    expect(pulledWorkspaces[0].themeSettings).toEqual(updatedTheme);
+
+    // Account export also preserves per-profile themeSettings
+    const exported = await h.request({ method: 'GET', path: '/v1/account/export', token: 'tok-theme' });
+    expect(exported.status).toBe(200);
+    const exportedProfiles = exported.json.profiles as Array<Record<string, unknown>>;
+    expect(exportedProfiles[0].themeSettings).toEqual(updatedTheme);
+  });
 });

@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 
 export interface InstantTooltipProps {
   label: string | null | undefined;
+  subtitle?: string | null;
+  tags?: readonly string[];
   placement?: 'top' | 'bottom';
   children: React.ReactElement<React.HTMLAttributes<HTMLElement>>;
 }
@@ -13,12 +15,20 @@ export interface InstantTooltipProps {
  * Wraps any interactive element and renders a crisp, zero-delay (0 ms) styled tooltip in a fixed portal
  * without browser native `title=` 1-second delay or fade lag.
  */
-export const InstantTooltip: React.FC<InstantTooltipProps> = ({ label, placement = 'top', children }) => {
+export const InstantTooltip: React.FC<InstantTooltipProps> = ({
+  label,
+  subtitle,
+  tags,
+  placement = 'top',
+  children,
+}) => {
   const [anchor, setAnchor] = useState<{ x: number; y: number; top: number; bottom: number } | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const trimmed = label?.trim() ?? '';
+  const trimmedSubtitle = subtitle?.trim() ?? '';
+  const cleanTags = (tags ?? []).map((t) => t.trim()).filter(Boolean);
 
   useLayoutEffect(() => {
     if (!anchor || !trimmed) {
@@ -35,7 +45,7 @@ export const InstantTooltip: React.FC<InstantTooltipProps> = ({ label, placement
     if (top < pad) top = anchor.bottom + 7;
     if (top + tipH > window.innerHeight - pad) top = Math.max(pad, anchor.top - tipH - 7);
     setPos({ left: Math.round(clampedLeft), top: Math.round(top) });
-  }, [anchor, trimmed, placement]);
+  }, [anchor, trimmed, trimmedSubtitle, cleanTags.length, placement]);
 
   if (!trimmed) return children;
 
@@ -59,6 +69,8 @@ export const InstantTooltip: React.FC<InstantTooltipProps> = ({ label, placement
     },
   });
 
+  const isRich = Boolean(trimmedSubtitle || cleanTags.length > 0);
+
   return (
     <>
       {cloned}
@@ -73,20 +85,53 @@ export const InstantTooltip: React.FC<InstantTooltipProps> = ({ label, placement
               top: pos ? pos.top : -9999,
               zIndex: 9999,
               pointerEvents: 'none',
-              padding: '5px 9px',
-              borderRadius: 7,
+              padding: isRich ? '8px 11px' : '5px 9px',
+              borderRadius: isRich ? 8 : 7,
               background: 'var(--tip-bg, #0E0F12)',
               color: '#FFFFFF',
               border: '1px solid var(--tip-border, rgba(255,255,255,0.14))',
               boxShadow: '0 8px 24px rgba(14,15,18,0.34)',
               fontSize: 11.5,
-              fontWeight: 500,
-              lineHeight: 1.3,
-              maxWidth: 260,
+              fontWeight: isRich ? 600 : 500,
+              lineHeight: 1.35,
+              maxWidth: isRich ? 304 : 260,
               whiteSpace: 'pre-wrap',
             }}
           >
-            {trimmed}
+            <div>{trimmed}</div>
+            {trimmedSubtitle && (
+              <div
+                style={{
+                  marginTop: 3,
+                  fontSize: 10.5,
+                  fontWeight: 400,
+                  lineHeight: 1.4,
+                  color: 'rgba(255,255,255,0.80)',
+                }}
+              >
+                {trimmedSubtitle}
+              </div>
+            )}
+            {cleanTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                {cleanTags.map((tag) => (
+                  <span
+                    key={tag}
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 500,
+                      fontFamily: 'var(--font-mono)',
+                      padding: '2px 6px',
+                      borderRadius: 4,
+                      background: 'rgba(255,255,255,0.12)',
+                      color: 'rgba(255,255,255,0.88)',
+                    }}
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>,
           document.body
         )}

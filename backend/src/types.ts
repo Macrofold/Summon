@@ -164,6 +164,7 @@ export interface WorkspaceRow {
   master_list_frame: StoredRect;
   master_list_scroll_offset: number;
   app_bindings: Record<string, unknown>[];
+  theme_settings?: Record<string, unknown> | null;
   extra_fields: Record<string, unknown>;
   server_rev: number | string;
   field_timestamps: Record<string, unknown>;

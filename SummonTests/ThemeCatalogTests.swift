@@ -107,11 +107,11 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertEqual(store.card(by: card.id)?.backgroundColorHex, originalBg)
         XCTAssertEqual(store.card(by: card.id)?.foregroundColorHex, originalFg)
 
-        // Relaunch restores exact theme, surface effect, and appearance preference
+        // Relaunch restores exact per-profile theme, surface effect, and global appearance preference
         let relaunched = CanvasStore(persistence: persistence, clipboard: MockClipboard())
         XCTAssertEqual(relaunched.settings.appearancePreference, .dark)
-        XCTAssertEqual(relaunched.settings.themeId, ThemeCatalog.synthwave84.id)
-        XCTAssertEqual(relaunched.settings.surfaceEffect, .clearGlass)
+        XCTAssertEqual(relaunched.activeThemeSettings.themeId, ThemeCatalog.synthwave84.id)
+        XCTAssertEqual(relaunched.activeThemeSettings.surfaceEffect, .clearGlass)
         XCTAssertEqual(relaunched.activeTheme.id, ThemeCatalog.synthwave84.id)
 
         // Verify all surface effects & themes expose rich hover descriptions and tags
@@ -135,19 +135,19 @@ final class ThemeCatalogTests: XCTestCase {
         // Verify Preset-Sync: selecting a new theme automatically restores its signature finish,
         // and selecting a theme's native material normalizes surfaceEffect back to .themeDefault
         relaunched.updateTheme(id: ThemeCatalog.braunSwiss.id)
-        XCTAssertEqual(relaunched.settings.surfaceEffect, .themeDefault)
+        XCTAssertEqual(relaunched.activeThemeSettings.surfaceEffect, .themeDefault)
         XCTAssertEqual(
-            relaunched.activeTheme.resolve(for: .light, surfaceOverride: relaunched.settings.surfaceEffect).effectiveMaterialStyle,
+            relaunched.activeTheme.resolve(for: .light, surfaceOverride: relaunched.activeThemeSettings.surfaceEffect).effectiveMaterialStyle,
             .industrialMatte
         )
         relaunched.updateSurfaceMaterial(.prismGlass)
-        XCTAssertEqual(relaunched.settings.surfaceEffect, .prismGlass)
+        XCTAssertEqual(relaunched.activeThemeSettings.surfaceEffect, .prismGlass)
         // Re-selecting Braun Swiss cleanly restores its native Machined Matte finish
         relaunched.updateTheme(id: ThemeCatalog.braunSwiss.id)
-        XCTAssertEqual(relaunched.settings.surfaceEffect, .themeDefault)
+        XCTAssertEqual(relaunched.activeThemeSettings.surfaceEffect, .themeDefault)
         // Explicitly picking a theme's own native finish also stays canonical (.themeDefault)
         relaunched.updateSurfaceMaterial(.industrialMatte)
-        XCTAssertEqual(relaunched.settings.surfaceEffect, .themeDefault)
+        XCTAssertEqual(relaunched.activeThemeSettings.surfaceEffect, .themeDefault)
 
         // Switching back to System mode works cleanly
         relaunched.updateAppearance(.system)
@@ -172,7 +172,7 @@ final class ThemeCatalogTests: XCTestCase {
 
         // Start from a built-in theme and customize blur, tint, glow, and accent
         store.updateTheme(id: ThemeCatalog.alabasterMonograph.id)
-        XCTAssertFalse(store.settings.hasUnsavedThemeEdits)
+        XCTAssertFalse(store.activeThemeSettings.hasUnsavedThemeEdits)
         store.updateBackdropBlurStyle(.appleVibrancy)
         store.updateBackdropBlurIntensity(0.72)
         store.updateBackdropTintLight(0.18)
@@ -182,38 +182,38 @@ final class ThemeCatalogTests: XCTestCase {
             $0.lightAccentHex = "#0EA5E9"
             $0.cardCornerRadius = 18
         }
-        XCTAssertTrue(store.settings.hasUnsavedThemeEdits)
+        XCTAssertTrue(store.activeThemeSettings.hasUnsavedThemeEdits)
         XCTAssertEqual(store.activeTheme.light.accentHex, "#0EA5E9")
         XCTAssertEqual(store.activeTheme.traits.cardCornerRadius, 18)
 
         // Save as a brand-new named theme in My Themes
         let saved = store.saveCurrentTheme(asNewName: "Ocean Frost")
         XCTAssertEqual(saved.name, "Ocean Frost")
-        XCTAssertEqual(store.settings.themeId, saved.id)
-        XCTAssertFalse(store.settings.hasUnsavedThemeEdits)
+        XCTAssertEqual(store.activeThemeSettings.themeId, saved.id)
+        XCTAssertFalse(store.activeThemeSettings.hasUnsavedThemeEdits)
         XCTAssertEqual(store.settings.customThemes.count, 1)
 
         // Edit the existing My Themes entry and save in place (without creating a duplicate)
         store.updateBackdropBlurStyle(.cinemaBokeh)
-        XCTAssertTrue(store.settings.hasUnsavedThemeEdits)
+        XCTAssertTrue(store.activeThemeSettings.hasUnsavedThemeEdits)
         let updated = store.saveCurrentTheme()
         XCTAssertEqual(updated.id, saved.id)
         XCTAssertEqual(updated.backdropBlurStyle, .cinemaBokeh)
         XCTAssertEqual(store.settings.customThemes.count, 1)
-        XCTAssertFalse(store.settings.hasUnsavedThemeEdits)
+        XCTAssertFalse(store.activeThemeSettings.hasUnsavedThemeEdits)
 
         // Persist across relaunch
         store.flushPendingSave()
         let relaunched = CanvasStore(persistence: persistence, clipboard: MockClipboard())
         XCTAssertEqual(relaunched.settings.customThemes.count, 1)
         XCTAssertEqual(relaunched.activeSavedCustomTheme?.name, "Ocean Frost")
-        XCTAssertEqual(relaunched.settings.backdropBlurStyle, .cinemaBokeh)
+        XCTAssertEqual(relaunched.activeThemeSettings.backdropBlurStyle, .cinemaBokeh)
         XCTAssertEqual(relaunched.activeTheme.light.accentHex, "#0EA5E9")
 
         // Delete restores base built-in theme cleanly
         relaunched.deleteCustomTheme(id: saved.id)
         XCTAssertTrue(relaunched.settings.customThemes.isEmpty)
-        XCTAssertEqual(relaunched.settings.themeId, ThemeCatalog.alabasterMonograph.id)
+        XCTAssertEqual(relaunched.activeThemeSettings.themeId, ThemeCatalog.alabasterMonograph.id)
     }
 
     @MainActor
@@ -303,11 +303,11 @@ final class ThemeCatalogTests: XCTestCase {
         )
 
         // Fresh store starts at zero blur (.none); if intensity was dragged to 0% and user picks a preset, restores 50%
-        XCTAssertEqual(store.settings.backdropBlurStyle, .none)
+        XCTAssertEqual(store.activeThemeSettings.backdropBlurStyle, .none)
         store.updateBackdropBlurIntensity(0.0)
         store.updateBackdropBlurStyle(.clearFrost)
-        XCTAssertEqual(store.settings.backdropBlurStyle, .clearFrost)
-        XCTAssertEqual(store.settings.backdropBlurIntensity, AppSettings.defaultBackdropBlurIntensity, accuracy: 0.001)
+        XCTAssertEqual(store.activeThemeSettings.backdropBlurStyle, .clearFrost)
+        XCTAssertEqual(store.activeThemeSettings.backdropBlurIntensity, AppSettings.defaultBackdropBlurIntensity, accuracy: 0.001)
 
         #if DIRECT_DISTRIBUTION
         // TerminalSession pins an opaque matched backing layer and disables partial RGBA8Uint format swapping to prevent flicker
@@ -334,17 +334,17 @@ final class ThemeCatalogTests: XCTestCase {
         }
 
         store.updateTheme(id: ThemeCatalog.dracula.id)
-        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.dracula.defaultRunningGlowHex)
+        XCTAssertEqual(store.activeThemeSettings.runningGlowColorHex, ThemeCatalog.dracula.defaultRunningGlowHex)
 
         store.updateTheme(id: ThemeCatalog.rosePine.id)
-        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+        XCTAssertEqual(store.activeThemeSettings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
         XCTAssertNotEqual(ThemeCatalog.dracula.defaultRunningGlowHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
 
         // Manual override + revert restores the active built-in theme's paired glow (not hardcoded #3B82F6)
         store.updateRunningGlowColor(hex: "#FF00FF")
-        XCTAssertEqual(store.settings.runningGlowColorHex, "#FF00FF")
+        XCTAssertEqual(store.activeThemeSettings.runningGlowColorHex, "#FF00FF")
         store.revertUnsavedThemeEdits()
-        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+        XCTAssertEqual(store.activeThemeSettings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
     }
 
     func testAllCardPresetsAndThemeDefaultCardColorsMeetWCAGInBothLightAndDarkModes() {
@@ -372,9 +372,13 @@ final class ThemeCatalogTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(dRatio, 4.5, "\(theme.name) Dark default card contrast \(dRatio) < 4.5")
         }
 
-        // Verify Card.resolvedColors adapts automatically between Light & Dark AND honors independent Dark overrides
+        // Verify Card.resolvedColors adapts automatically between Light & Dark for theme_default
+        // (even if legacy stale dark hex fields are present), AND honors independent Dark overrides
+        // once a card has custom appearance (colorPresetId == nil).
         let studioLight = ThemeCatalog.studio.resolve(for: .light)
         let studioDark = ThemeCatalog.studio.resolve(for: .dark)
+        let goldenLight = ThemeCatalog.goldenHour.resolve(for: .light)
+        let goldenDark = ThemeCatalog.goldenHour.resolve(for: .dark)
 
         var card = Card(
             profileId: UUID(),
@@ -382,13 +386,20 @@ final class ThemeCatalogTests: XCTestCase {
             title: "Adaptive",
             backgroundColorHex: ColorPalette.themeDefault.backgroundHex,
             foregroundColorHex: ColorPalette.themeDefault.foregroundHex,
+            darkBackgroundColorHex: "#1C1F26",
+            darkForegroundColorHex: "#F1F5F9",
             colorPresetId: ColorPalette.themeDefault.id
         )
         XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
         XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, studioDark.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: goldenLight).backgroundHex, goldenLight.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: goldenDark).backgroundHex, goldenDark.defaultCardBackgroundHex)
         XCTAssertNotEqual(studioLight.defaultCardBackgroundHex, studioDark.defaultCardBackgroundHex)
 
-        // Independent custom Dark mode override leaves Light color intact
+        // Independent custom Dark mode override (custom appearance: colorPresetId == nil) leaves Light color intact
+        card.colorPresetId = nil
+        card.backgroundColorHex = studioLight.defaultCardBackgroundHex
+        card.foregroundColorHex = studioLight.defaultCardForegroundHex
         card.darkBackgroundColorHex = "#1A2233"
         card.darkForegroundColorHex = "#F4F6FB"
         XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
@@ -458,5 +469,241 @@ final class ThemeCatalogTests: XCTestCase {
         _ = store.deleteCard(cardId: card.id)
         XCTAssertGreaterThan(store.cardTitleRevision, revBeforeDelete)
         XCTAssertNil(store.cachedCardShortTitle(for: card.id))
+    }
+
+    @MainActor
+    func testPerProfileThemeIsolationMigrationImportAndCustomThemePropagation() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_PerProfileThemeTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let persistence = CanvasStorePersistence(baseDirectory: tempDir)
+        let store = CanvasStore(persistence: persistence, clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+
+        let profileAId = try XCTUnwrap(store.activeProfileId)
+        let profileB = try store.createProfile(named: "Work").get()
+        // createProfile auto-switches to the newly created profile; switch back to Profile A
+        store.switchProfile(to: profileAId)
+        XCTAssertEqual(store.activeProfileId, profileAId)
+
+        // 1. Customizing Profile A's theme, finish, blur, tint, glow, and overrides leaves Profile B untouched
+        store.updateTheme(id: ThemeCatalog.synthwave84.id)
+        store.updateSurfaceEffect(.clearGlass)
+        store.updateBackdropBlurStyle(.cinemaBokeh)
+        store.updateBackdropBlurIntensity(0.74)
+        store.updateBackdropTintLight(0.14)
+        store.updateBackdropTintDark(0.36)
+        store.updateRunningGlowColor(hex: "#EC4899")
+        store.updateThemeOverrides { $0.lightAccentHex = "#F43F5E" }
+
+        XCTAssertEqual(store.themeSettings(forProfileId: profileAId).themeId, ThemeCatalog.synthwave84.id)
+        XCTAssertEqual(store.themeSettings(forProfileId: profileAId).surfaceEffect, .clearGlass)
+        XCTAssertEqual(store.themeSettings(forProfileId: profileAId).backdropBlurStyle, .cinemaBokeh)
+        XCTAssertEqual(store.resolvedAppTheme(forProfileId: profileAId).light.accentHex, "#F43F5E")
+
+        XCTAssertEqual(store.themeSettings(forProfileId: profileB.id).themeId, ThemeCatalog.defaultThemeId)
+        XCTAssertEqual(store.themeSettings(forProfileId: profileB.id).surfaceEffect, .themeDefault)
+        XCTAssertEqual(store.themeSettings(forProfileId: profileB.id).backdropBlurStyle, .none)
+        XCTAssertEqual(store.resolvedAppTheme(forProfileId: profileB.id).id, ThemeCatalog.defaultThemeId)
+
+        // 2. Switching to Profile B and customizing it leaves Profile A untouched across relaunch
+        store.switchProfile(to: profileB.id)
+        store.updateTheme(id: ThemeCatalog.kyotoWashi.id)
+        store.updateBackdropBlurStyle(.softMist)
+        XCTAssertTrue(store.flushPendingSave(checkpointForQuit: true))
+        persistence.closeForQuit()
+
+        let relaunchedPersistence = CanvasStorePersistence(baseDirectory: tempDir)
+        let relaunched = CanvasStore(persistence: relaunchedPersistence, clipboard: MockClipboard())
+        relaunched.autosaveDebounceNanoseconds = 0
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileAId).themeId, ThemeCatalog.synthwave84.id)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileAId).backdropBlurStyle, .cinemaBokeh)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileAId).runningGlowColorHex, "#EC4899")
+        XCTAssertEqual(relaunched.resolvedAppTheme(forProfileId: profileAId).light.accentHex, "#F43F5E")
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileB.id).themeId, ThemeCatalog.kyotoWashi.id)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileB.id).backdropBlurStyle, .softMist)
+
+        // 3. Shared My Themes propagation: saving in place updates cleanly-bound sibling profiles without clobbering unsaved edits,
+        //    and deleting a custom theme falls back every referencing profile to its baseThemeId while leaving unrelated profiles alone
+        let profileC = try relaunched.createProfile(named: "Research").get()
+        relaunched.switchProfile(to: profileAId)
+        let customTheme = relaunched.saveCurrentTheme(asNewName: "Neon Lab")
+        relaunched.switchProfile(to: profileB.id)
+        relaunched.updateTheme(id: customTheme.id)
+        XCTAssertFalse(relaunched.themeSettings(forProfileId: profileB.id).hasUnsavedThemeEdits)
+
+        // Edit & save custom theme in place from Profile A -> Profile B cleanly follows the update
+        relaunched.switchProfile(to: profileAId)
+        relaunched.updateBackdropBlurStyle(.etchedGlass)
+        _ = relaunched.saveCurrentTheme()
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileB.id).backdropBlurStyle, .etchedGlass)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileC.id).themeId, ThemeCatalog.defaultThemeId)
+
+        // Single-profile export of Profile B while Profile C is active must bundle Profile B's saved custom theme
+        relaunched.switchProfile(to: profileC.id)
+        let customExportSnap = relaunched.makeExportSnapshot()
+        let customProfileExportData = try WorkspaceExchangeService.buildExportData(
+            scope: .profile(profileB.id),
+            profiles: customExportSnap.profiles,
+            cards: customExportSnap.cards,
+            portableSettings: customExportSnap.portableSettings,
+            imageStore: relaunched.imageStore,
+            options: ExportOptions()
+        )
+        let inspectedCustomProfileExport = try WorkspaceExchangeService.inspectImportData(customProfileExportData)
+        XCTAssertEqual(inspectedCustomProfileExport.envelope.customThemes.map(\.id), [customTheme.id])
+
+        // Deleting custom theme reverts Profile A & Profile B to synthwave84 (baseThemeId) and leaves Profile C untouched
+        relaunched.deleteCustomTheme(id: customTheme.id)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileAId).themeId, ThemeCatalog.synthwave84.id)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileB.id).themeId, ThemeCatalog.synthwave84.id)
+        XCTAssertEqual(relaunched.themeSettings(forProfileId: profileC.id).themeId, ThemeCatalog.defaultThemeId)
+
+        // 4. Export & importAsNewProfiles preserves imported profile theme without altering existing profiles
+        relaunched.switchProfile(to: profileAId)
+        relaunched.updateTheme(id: ThemeCatalog.tokyoNight.id)
+        let exportSnap = relaunched.makeExportSnapshot()
+        let exportData = try WorkspaceExchangeService.buildExportData(
+            scope: .profile(profileAId),
+            profiles: exportSnap.profiles,
+            cards: exportSnap.cards,
+            portableSettings: exportSnap.portableSettings,
+            imageStore: relaunched.imageStore,
+            options: ExportOptions()
+        )
+        let inspected = try WorkspaceExchangeService.inspectImportData(exportData)
+
+        let destDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_PerProfileImportDest_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: destDir) }
+        let destStore = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: destDir), clipboard: MockClipboard())
+        let destInitialProfileId = try XCTUnwrap(destStore.activeProfileId)
+        destStore.updateTheme(id: ThemeCatalog.braunSwiss.id)
+
+        _ = try destStore.commitValidatedImport(
+            inspected,
+            options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: true)
+        )
+        let importedProfileId = try XCTUnwrap(destStore.activeProfileId)
+        XCTAssertNotEqual(importedProfileId, destInitialProfileId)
+        XCTAssertEqual(destStore.themeSettings(forProfileId: importedProfileId).themeId, ThemeCatalog.tokyoNight.id)
+        XCTAssertEqual(destStore.themeSettings(forProfileId: destInitialProfileId).themeId, ThemeCatalog.braunSwiss.id)
+
+        // 5. Legacy upgrade materialization: profiles with nil themeSettings inherit legacy settings.themeId independently
+        let legacyDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_LegacyThemeMigration_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: legacyDir) }
+        let legacyPersistence = CanvasStorePersistence(baseDirectory: legacyDir)
+        let legacyP1 = Profile(name: "Legacy One", themeSettings: nil)
+        let legacyP2 = Profile(name: "Legacy Two", themeSettings: nil)
+        var legacySettings = AppSettings()
+        legacySettings.themeId = ThemeCatalog.nord.id
+        legacySettings.backdropBlurStyle = .clearFrost
+        let legacySnapshot = CanvasStoreSnapshot(
+            profiles: [legacyP1, legacyP2],
+            cards: [],
+            settings: legacySettings
+        )
+        try legacyPersistence.saveSnapshot(legacySnapshot)
+
+        let migratedStore = CanvasStore(persistence: legacyPersistence, clipboard: MockClipboard())
+        migratedStore.switchProfile(to: legacyP1.id)
+        XCTAssertEqual(migratedStore.themeSettings(forProfileId: legacyP1.id).themeId, ThemeCatalog.nord.id)
+        XCTAssertEqual(migratedStore.themeSettings(forProfileId: legacyP2.id).themeId, ThemeCatalog.nord.id)
+        migratedStore.updateTheme(id: ThemeCatalog.dracula.id)
+        XCTAssertEqual(migratedStore.themeSettings(forProfileId: legacyP1.id).themeId, ThemeCatalog.dracula.id)
+        XCTAssertEqual(migratedStore.themeSettings(forProfileId: legacyP2.id).themeId, ThemeCatalog.nord.id)
+    }
+
+    @MainActor
+    func testUncustomizedCardsFollowProfileThemeInLightAndDarkAcrossAllTypes() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_DefaultCardsFollowTheme_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+        let profileAId = try XCTUnwrap(store.activeProfileId)
+
+        // Create and explicitly customize one card FIRST to prove sticky color memory never hijacks future new cards
+        let customCard = store.createCard(ofType: .snippet, openInEditor: false)
+        store.setCardBackgroundColor(cardId: customCard.id, hex: "#1F4E5F")
+        store.setCardForegroundColor(cardId: customCard.id, hex: "#F4FAFC")
+
+        let namedPresetCard = store.createCard(ofType: .snippet, openInEditor: false)
+        store.applyColorPreset(cardId: namedPresetCard.id, preset: ColorPalette.midnight)
+
+        // Create uncustomized cards across every CardType: all must start on theme_default with nil dark hex overrides
+        var uncustomizedIds: [UUID] = []
+        for cardType in CardType.allCases {
+            let created = store.createCard(ofType: cardType, openInEditor: false)
+            XCTAssertEqual(created.colorPresetId, ColorPalette.themeDefault.id, "\(cardType) must default to theme_default")
+            XCTAssertNil(created.darkBackgroundColorHex, "\(cardType) must not stamp static darkBackgroundColorHex")
+            XCTAssertNil(created.darkForegroundColorHex, "\(cardType) must not stamp static darkForegroundColorHex")
+            uncustomizedIds.append(created.id)
+        }
+
+        // Switch through multiple built-in themes and verify every uncustomized card updates in BOTH Light and Dark mode,
+        // while the custom hex card and named-preset card remain untouched
+        for themeId in [ThemeCatalog.studio.id, ThemeCatalog.goldenHour.id, ThemeCatalog.tokyoNight.id, ThemeCatalog.lumen.id] {
+            store.updateTheme(id: themeId)
+            let resolvedLight = store.activeTheme.resolve(for: .light)
+            let resolvedDark = store.activeTheme.resolve(for: .dark)
+
+            for id in uncustomizedIds {
+                let card = try XCTUnwrap(store.card(by: id))
+                XCTAssertEqual(card.resolvedColors(for: resolvedLight).backgroundHex, resolvedLight.defaultCardBackgroundHex)
+                XCTAssertEqual(card.resolvedColors(for: resolvedLight).foregroundHex, resolvedLight.defaultCardForegroundHex)
+                XCTAssertEqual(card.resolvedColors(for: resolvedDark).backgroundHex, resolvedDark.defaultCardBackgroundHex)
+                XCTAssertEqual(card.resolvedColors(for: resolvedDark).foregroundHex, resolvedDark.defaultCardForegroundHex)
+            }
+
+            let savedCustom = try XCTUnwrap(store.card(by: customCard.id))
+            XCTAssertEqual(savedCustom.resolvedColors(for: resolvedLight).backgroundHex, "#1F4E5F")
+            XCTAssertEqual(savedCustom.resolvedColors(for: resolvedLight).foregroundHex, "#F4FAFC")
+
+            let savedPreset = try XCTUnwrap(store.card(by: namedPresetCard.id))
+            XCTAssertEqual(savedPreset.resolvedColors(for: resolvedLight).backgroundHex, ColorPalette.midnight.backgroundHex)
+            XCTAssertEqual(savedPreset.resolvedColors(for: resolvedDark).backgroundHex, ColorPalette.midnight.darkBackgroundHex)
+        }
+
+        // Theme Studio Panel Surface override on Lumen (default theme) also updates theme_default cards
+        store.updateTheme(id: ThemeCatalog.lumen.id)
+        store.updateThemeOverrides {
+            $0.lightPanelSurfaceHex = "#F3E8FF"
+            $0.darkPanelSurfaceHex = "#241936"
+        }
+        let sampleDefaultCard = try XCTUnwrap(store.card(by: uncustomizedIds[0]))
+        XCTAssertEqual(sampleDefaultCard.resolvedColors(for: store.activeTheme.resolve(for: .light)).backgroundHex, "#F3E8FF")
+        XCTAssertEqual(sampleDefaultCard.resolvedColors(for: store.activeTheme.resolve(for: .dark)).backgroundHex, "#241936")
+
+        // Editing a theme_default card's dark background color detaches it cleanly while snapshotting its current Light colors
+        store.updateTheme(id: ThemeCatalog.goldenHour.id)
+        let goldenLightBg = store.activeTheme.resolve(for: .light).defaultCardBackgroundHex
+        store.setCardDarkBackgroundColor(cardId: sampleDefaultCard.id, hex: "#14261C")
+        let detached = try XCTUnwrap(store.card(by: sampleDefaultCard.id))
+        XCTAssertNil(detached.colorPresetId)
+        XCTAssertEqual(detached.backgroundColorHex, goldenLightBg)
+        XCTAssertEqual(detached.darkBackgroundColorHex, "#14261C")
+
+        // Re-selecting Default preset clears custom dark overrides and re-links the card to theme changes
+        store.applyColorPreset(cardId: sampleDefaultCard.id, preset: ColorPalette.themeDefault)
+        let relinked = try XCTUnwrap(store.card(by: sampleDefaultCard.id))
+        XCTAssertEqual(relinked.colorPresetId, ColorPalette.themeDefault.id)
+        XCTAssertNil(relinked.darkBackgroundColorHex)
+        XCTAssertNil(relinked.darkForegroundColorHex)
+        store.updateTheme(id: ThemeCatalog.dracula.id)
+        let draculaDark = store.activeTheme.resolve(for: .dark)
+        XCTAssertEqual(relinked.resolvedColors(for: draculaDark).backgroundHex, draculaDark.defaultCardBackgroundHex)
+
+        // Changing a sibling profile's theme never affects Profile A's cards
+        let profileB = try store.createProfile(named: "Sibling").get()
+        store.switchProfile(to: profileB.id)
+        store.updateTheme(id: ThemeCatalog.kyotoWashi.id)
+        let profileADark = store.resolvedAppTheme(forProfileId: profileAId).resolve(for: .dark)
+        XCTAssertEqual(relinked.resolvedColors(for: profileADark).backgroundHex, draculaDark.defaultCardBackgroundHex)
     }
 }

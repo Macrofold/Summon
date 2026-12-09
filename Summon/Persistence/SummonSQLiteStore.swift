@@ -126,6 +126,7 @@ public final class SummonSQLiteStore {
                 master_list_frame_json    TEXT NOT NULL,
                 master_list_scroll_offset REAL NOT NULL DEFAULT 0,
                 app_bindings_json         TEXT NOT NULL DEFAULT '[]',
+                theme_settings_json       TEXT,
                 sync_enabled              INTEGER NOT NULL DEFAULT 1,
                 server_rev                INTEGER NOT NULL DEFAULT 0,
                 field_timestamps_json     TEXT NOT NULL DEFAULT '{}',
@@ -359,6 +360,7 @@ public final class SummonSQLiteStore {
         }
 
         try ensureColumn("profiles", "app_bindings_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("profiles", "theme_settings_json", "TEXT")
         try ensureColumn("zones", "tint", "TEXT NOT NULL DEFAULT 'neutral'")
         try ensureColumn("zones", "is_minimized", "INTEGER NOT NULL DEFAULT 0")
         try ensureColumn("zones", "minimized_card_ids_json", "TEXT NOT NULL DEFAULT '[]'")
@@ -397,7 +399,7 @@ public final class SummonSQLiteStore {
         var profileSyncMeta: [UUID: SyncEntityMeta] = [:]
         let profiles: [Profile] = try db.query("""
             SELECT id, name, created_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset,
-                   app_bindings_json, sync_enabled, server_rev, field_timestamps_json
+                   app_bindings_json, theme_settings_json, sync_enabled, server_rev, field_timestamps_json
             FROM profiles
             ORDER BY creation_order ASC;
             """) { stmt in
@@ -409,15 +411,20 @@ public final class SummonSQLiteStore {
             let frameJSON = SQLiteDatabase.columnString(stmt, index: 4) ?? "{}"
             let scrollOffset = SQLiteDatabase.columnDouble(stmt, index: 5) ?? 0
             let appBindingsJSON = SQLiteDatabase.columnString(stmt, index: 6) ?? "[]"
-            let syncEnabled = SQLiteDatabase.columnBool(stmt, index: 7)
-            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 8) ?? 0
-            let fieldTsJSON = SQLiteDatabase.columnString(stmt, index: 9) ?? "{}"
+            let themeSettingsJSON = SQLiteDatabase.columnString(stmt, index: 7)
+            let syncEnabled = SQLiteDatabase.columnBool(stmt, index: 8)
+            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 9) ?? 0
+            let fieldTsJSON = SQLiteDatabase.columnString(stmt, index: 10) ?? "{}"
 
             let frame = (try? decodeJSON(StoredRect.self, from: frameJSON))
                 ?? StoredRect(x: 920, y: 48, width: 320, height: 520)
             let appBindings: [AppBindingRule] = (appBindingsJSON == "[]" || appBindingsJSON.isEmpty)
                 ? []
                 : ((try? decodeJSON([AppBindingRule].self, from: appBindingsJSON)) ?? [])
+            let themeSettings: ProfileThemeSettings? = {
+                guard let raw = themeSettingsJSON, !raw.isEmpty else { return nil }
+                return try? decodeJSON(ProfileThemeSettings.self, from: raw)
+            }()
             let fieldTs: [String: Int64] = (fieldTsJSON == "{}" || fieldTsJSON.isEmpty)
                 ? [:]
                 : ((try? decodeJSON([String: Int64].self, from: fieldTsJSON)) ?? [:])
@@ -430,7 +437,8 @@ public final class SummonSQLiteStore {
                 creationOrder: order,
                 masterListFrame: frame,
                 masterListScrollOffset: scrollOffset,
-                appBindings: appBindings
+                appBindings: appBindings,
+                themeSettings: themeSettings
             )
         }
 
@@ -1313,12 +1321,18 @@ public final class SummonSQLiteStore {
 
     private func upsertProfile(_ profile: Profile, meta: SyncEntityMeta) throws {
         let nowMs = Self.nowMs()
+        let themeSettingsValue: SQLiteValue
+        if let themeSettings = profile.themeSettings {
+            themeSettingsValue = .text(try encodeJSONString(themeSettings))
+        } else {
+            themeSettingsValue = .null
+        }
         try db.execute("""
             INSERT INTO profiles (
                 id, name, created_at_ms, updated_at_ms, creation_order,
                 master_list_frame_json, master_list_scroll_offset, app_bindings_json,
-                sync_enabled, server_rev, field_timestamps_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                theme_settings_json, sync_enabled, server_rev, field_timestamps_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 updated_at_ms = excluded.updated_at_ms,
@@ -1326,6 +1340,7 @@ public final class SummonSQLiteStore {
                 master_list_frame_json = excluded.master_list_frame_json,
                 master_list_scroll_offset = excluded.master_list_scroll_offset,
                 app_bindings_json = excluded.app_bindings_json,
+                theme_settings_json = excluded.theme_settings_json,
                 sync_enabled = excluded.sync_enabled,
                 server_rev = excluded.server_rev,
                 field_timestamps_json = excluded.field_timestamps_json;
@@ -1338,6 +1353,7 @@ public final class SummonSQLiteStore {
             .text(try encodeJSONString(profile.masterListFrame)),
             .real(profile.masterListScrollOffset),
             .text(try encodeJSONString(profile.appBindings)),
+            themeSettingsValue,
             .integer(meta.syncEnabled ? 1 : 0),
             .integer(meta.serverRev),
             .text(try encodeJSONString(meta.fieldTimestampsMs))

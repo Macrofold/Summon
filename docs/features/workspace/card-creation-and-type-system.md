@@ -114,8 +114,8 @@ Every card (regardless of `cardType`) shares the same Appearance section inside 
      - **Zero Copy Overhead:** Label images are purely visual and are NEVER touched when copying snippet text.
 
 ### 5.2 Adaptive Light/Dark Card Colors & Contrast
-- **11 Curated Adaptive Card Color Presets** (`Theme Default` + `Porcelain`, `Slate`, `Mist`, `Sage`, `Sand`, `Peach`, `Rose`, `Lavender`, `Midnight`, `Forest`): each preset pairs validated WCAG AA Light Mode colors (`backgroundColorHex` / `foregroundColorHex`) with paired Dark Mode colors (`darkBackgroundColorHex` / `darkForegroundColorHex`), adapting automatically when switching Light ↔ Dark appearance. Newly created cards remember and reuse the user's last edited card color.
-- **Independent Light & Dark Customization:** Per-mode swatches + native OS Color Picker, plus automatic derived dark fallback for legacy single-mode cards.
+- **11 Curated Adaptive Card Color Presets** (`Theme Default` + `Porcelain`, `Slate`, `Mist`, `Sage`, `Sand`, `Peach`, `Rose`, `Lavender`, `Midnight`, `Forest`): each preset pairs validated WCAG AA Light Mode colors (`backgroundColorHex` / `foregroundColorHex`) with paired Dark Mode colors (`darkBackgroundColorHex` / `darkForegroundColorHex`), adapting automatically when switching Light ↔ Dark appearance. Newly created cards across all 10 card types start on **`Theme Default` (`theme_default`)** rather than carrying over another card's custom color, so changing a profile's theme automatically updates every uncustomized card in both Light and Dark mode; picking a named preset or custom color detaches only that card (and selecting **`Default`** re-links it).
+- **Independent Light & Dark Customization:** Per-mode swatches + native OS Color Picker, plus automatic derived dark fallback for legacy single-mode cards. When editing a single mode's color on a `theme_default` card, Summon snapshots the profile's current opposite-mode card colors cleanly before detaching.
 - **Honest Contrast Feedback:** Displays a live WCAG 2.1 contrast warning badge whenever active-mode foreground/background contrast drops below `4.5:1`.
 
 ---

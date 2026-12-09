@@ -298,8 +298,12 @@ final class MarkdownNSTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Escape releases focus back to canvas before dismissing overlay
-            window?.makeFirstResponder(nil)
+        if event.keyCode == 53 { // Escape releases focus back to canvas sink before dismissing overlay
+            if let panel = window as? OverlayPanel {
+                panel.resetFocusToCanvasSink()
+            } else {
+                window?.makeFirstResponder(nil)
+            }
             onEscapeReleaseFocus?()
             return
         }
@@ -417,7 +421,7 @@ struct MarkdownTextView: NSViewRepresentable {
         tv.textColor = foregroundColor
         tv.insertionPointColor = foregroundColor
 
-        if tv.string != markdown && !context.coordinator.isUpdatingFromTyping {
+        if tv.string != markdown && !context.coordinator.isUpdatingFromTyping && !tv.hasMarkedText() {
             let savedSel = tv.selectedRange()
             tv.string = markdown
             let clamped = min(savedSel.location, (markdown as NSString).length)
@@ -481,6 +485,7 @@ struct ScratchpadCardBodyView: View {
     var showPermanentToolbar: Bool = false
 
     @State private var isFocused: Bool = false
+    @State private var isRichPainted: Bool = false
     @State private var blurHideTask: Task<Void, Never>? = nil
     @State private var showRawMarkdown: Bool = false
     @State private var activeFormatting: ScratchpadActiveFormatting = ScratchpadActiveFormatting()
@@ -518,7 +523,7 @@ struct ScratchpadCardBodyView: View {
                         blurHideTask = nil
                         isFocused = false
                         linkPopoverState = nil
-                        flushRichMarkdown { latestMd in
+                        flushRichMarkdown(commitToStore: false) { latestMd in
                             var next = payload
                             next.markdown = latestMd
                             next.isLocked = true
@@ -714,7 +719,33 @@ struct ScratchpadCardBodyView: View {
 
             // Body: Keep the offline TipTap WKWebView warm underneath Raw Markdown mode so `M↓` toggling
             // is 0 ms instant with zero HTML reload flash and zero wasted JS re-parses while typing raw Markdown.
-            ZStack {
+            // While WKWebView finishes its first painted frame on fresh mount/profile switch, render an instant
+            // zero-latency native Markdown preview underneath so Scratchpad cards never flicker white or blank.
+            ZStack(alignment: .topLeading) {
+                if !showRawMarkdown && !isRichPainted {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        Group {
+                            if payload.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("Click to start typing…")
+                                    .font(.system(size: fontSize))
+                                    .foregroundStyle(foregroundColor.opacity(0.38))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                SummonMarkdownView(
+                                    markdown: payload.markdown,
+                                    foregroundColor: foregroundColor,
+                                    accentColor: accentSpec.color,
+                                    fontSize: fontSize,
+                                    showCodeBlockHeaders: false
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                    }
+                    .allowsHitTesting(false)
+                }
+
                 ScratchpadRichWebViewRepresentable(
                     markdown: payload.markdown,
                     isLocked: locked,
@@ -761,6 +792,14 @@ struct ScratchpadCardBodyView: View {
                         blurHideTask = nil
                         isFocused = false
                         linkPopoverState = nil
+                    },
+                    onPainted: {
+                        isRichPainted = true
+                    },
+                    onAutoFocusApplied: {
+                        if store.pendingScratchpadFocusCardId == card.id {
+                            store.pendingScratchpadFocusCardId = nil
+                        }
                     }
                 )
                 .opacity(showRawMarkdown ? 0 : 1)
@@ -810,23 +849,29 @@ struct ScratchpadCardBodyView: View {
             }
         }
         .onAppear {
+            // If the rich WebView is already painted (re-appearing from cache), focus immediately;
+            // otherwise `autoFocusOnMount` + `onAutoFocusApplied` focus it deterministically on paint.
             if store.pendingScratchpadFocusCardId == card.id {
-                store.pendingScratchpadFocusCardId = nil
-                if !showRawMarkdown && !locked {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                        webController.focusEnd()
+                if showRawMarkdown {
+                    if let tv = activeRawTextView, !locked {
+                        store.pendingScratchpadFocusCardId = nil
+                        tv.window?.makeFirstResponder(tv)
                     }
+                } else if isRichPainted && !locked {
+                    store.pendingScratchpadFocusCardId = nil
+                    webController.focusEnd()
                 }
             }
         }
         .onChange(of: store.pendingScratchpadFocusCardId) { _, targetId in
             if targetId == card.id {
-                store.pendingScratchpadFocusCardId = nil
                 if showRawMarkdown {
-                    if let tv = activeRawTextView {
+                    if let tv = activeRawTextView, !locked {
+                        store.pendingScratchpadFocusCardId = nil
                         tv.window?.makeFirstResponder(tv)
                     }
-                } else if !locked {
+                } else if isRichPainted && !locked {
+                    store.pendingScratchpadFocusCardId = nil
                     webController.focusEnd()
                 }
             }
@@ -846,6 +891,9 @@ struct ScratchpadCardBodyView: View {
             isFocused = true
             store.focusSurface(.card(card.id))
         } else {
+            if !showRawMarkdown && !payload.isLocked {
+                flushRichMarkdown(commitToStore: true) { _ in }
+            }
             // Brief 120 ms debounce prevents SwiftUI's formatting toolbar from unmounting mid-click
             // when mouseDown on a toolbar button temporarily blurs WKWebView before mouseUp fires.
             blurHideTask = Task { @MainActor in
@@ -858,13 +906,16 @@ struct ScratchpadCardBodyView: View {
         }
     }
 
-    private func flushRichMarkdown(_ completion: @escaping @MainActor (String) -> Void) {
+    private func flushRichMarkdown(
+        commitToStore: Bool = true,
+        _ completion: @escaping @MainActor (String) -> Void
+    ) {
         guard !showRawMarkdown else {
             completion(payload.markdown)
             return
         }
         webController.flushAndGetMarkdown(fallback: payload.markdown) { latestMd in
-            if !payload.isLocked && latestMd != payload.markdown {
+            if commitToStore && !payload.isLocked && latestMd != payload.markdown {
                 var next = payload
                 next.markdown = latestMd
                 store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))

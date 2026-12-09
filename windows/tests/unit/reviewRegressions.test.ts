@@ -9,6 +9,7 @@ import { validateReference } from '../../src/shared/referenceGraph';
 import { resolveCard } from '../../src/shared/referenceResolver';
 import { duplicateProfileAsLocalOnly } from '../../src/shared/syncConflictResolver';
 import { segmentsToTiptapDoc, tiptapDocToSegments } from '../../src/shared/tiptapCodec';
+import { getThemeById, resolveCardColorsForTheme, resolveTheme } from '../../src/shared/themes';
 import {
   AITaskPayload,
   Card,
@@ -428,7 +429,7 @@ describe('Review regression guards (Windows)', () => {
     void persistence;
   });
 
-  it('allows blank titles on canvas capture cards, remembers lastUsedCardColor, and preserves CardReference.options on clipboard paste', () => {
+  it('allows blank titles on canvas capture cards, keeps new cards on theme_default after editing another card, and preserves CardReference.options on clipboard paste', () => {
     const dir = makeTempDir('summon-win-ux-rt-');
     const persistence = new StorePersistence(dir);
     const imageStore = new ImageAssetStore(dir);
@@ -444,9 +445,11 @@ describe('Review regression guards (Windows)', () => {
       });
       expect(created.ok).toBe(true);
       expect(ctrl.getCard(created.createdCardId!)?.title).toBe('');
+      expect(ctrl.getCard(created.createdCardId!)?.colorPresetId).toBe('theme_default');
+      expect(ctrl.getCard(created.createdCardId!)?.darkBackgroundColorHex).toBeNull();
     }
 
-    // Updating card color remembers lastUsedCardColor for subsequently created cards
+    // Customizing one card's color must NOT override subsequent new cards away from theme_default
     const firstSnippet = ctrl.applyMutation({
       type: 'createCard',
       cardType: 'snippet',
@@ -475,8 +478,9 @@ describe('Review regression guards (Windows)', () => {
     });
     expect(secondSnippet.ok).toBe(true);
     const secondCard = ctrl.getCard(secondSnippet.createdCardId!)!;
-    expect(secondCard.colorPresetId).toBe('rose');
-    expect(secondCard.darkBackgroundColorHex).toBe('#2E1426');
+    expect(secondCard.colorPresetId).toBe('theme_default');
+    expect(secondCard.darkBackgroundColorHex).toBeNull();
+    expect(secondCard.darkForegroundColorHex).toBeNull();
 
     // Snippet refuses blank title update
     const blankRes = ctrl.applyMutation({
@@ -524,5 +528,118 @@ describe('Review regression guards (Windows)', () => {
     }
 
     sqlite.closeAndCheckpoint();
+  });
+
+  it('isolates theme changes per profile, persists them in SQLite, and updates uncustomized cards in Light and Dark mode', () => {
+    const dir = makeTempDir('summon-win-profile-theme-');
+    const persistence = new StorePersistence(dir);
+    const imageStore = new ImageAssetStore(dir);
+    const sqlite = new SummonSqliteStore(dir);
+    const ctrl = new WorkspaceController(persistence, imageStore, { sqliteStore: sqlite });
+
+    const personalId = ctrl.getBootstrapState().activeProfileId;
+    const workRes = ctrl.applyMutation({
+      type: 'createProfile',
+      name: 'Work',
+      usableSize: { width: 1280, height: 800 },
+    });
+    expect(workRes.ok).toBe(true);
+    const workId = workRes.createdProfileId!;
+
+    // Style Personal with Golden Hour + blur, and Work with Gridline + glow
+    expect(
+      ctrl.applyMutation({
+        type: 'updateProfileTheme',
+        profileId: personalId,
+        patch: {
+          themeId: 'golden-hour',
+          backdropBlurStyle: 'softMist',
+          backdropBlurIntensity: 0.4,
+          runningGlowColorHex: '#D9480F',
+          hasUnsavedThemeEdits: true,
+        },
+      }).ok
+    ).toBe(true);
+    expect(
+      ctrl.applyMutation({
+        type: 'updateProfileTheme',
+        profileId: workId,
+        patch: {
+          themeId: 'gridline',
+          backdropBlurStyle: 'none',
+          runningGlowColorHex: '#2B5BFF',
+          hasUnsavedThemeEdits: false,
+        },
+      }).ok
+    ).toBe(true);
+
+    // Changing Work's theme must NOT affect Personal's theme
+    const state = ctrl.getBootstrapState();
+    const personal = state.profiles.find((p) => p.id === personalId)!;
+    const work = state.profiles.find((p) => p.id === workId)!;
+    expect(personal.themeSettings?.themeId).toBe('golden-hour');
+    expect(personal.themeSettings?.backdropBlurStyle).toBe('softMist');
+    expect(work.themeSettings?.themeId).toBe('gridline');
+    expect(work.themeSettings?.backdropBlurStyle).toBe('none');
+
+    // Create a default card and a custom-colored card in Work
+    const defaultCardRes = ctrl.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Default Card',
+    });
+    const customCardRes = ctrl.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Custom Card',
+    });
+    expect(
+      ctrl.applyMutation({
+        type: 'updateCard',
+        cardId: customCardRes.createdCardId!,
+        patch: {
+          backgroundColorHex: '#E5EAF1',
+          foregroundColorHex: '#253244',
+          darkBackgroundColorHex: '#212A37',
+          darkForegroundColorHex: '#E7EEF8',
+          colorPresetId: 'slate',
+        },
+      }).ok
+    ).toBe(true);
+
+    // Even if a theme_default card carries stale darkBackgroundColorHex (e.g. from a Starter Board),
+    // switching themes must update it in BOTH Light and Dark mode while leaving custom cards untouched.
+    const defaultCard = {
+      ...ctrl.getCard(defaultCardRes.createdCardId!)!,
+      darkBackgroundColorHex: '#1C1F26',
+      darkForegroundColorHex: '#F4F5F7',
+    };
+    const customCard = ctrl.getCard(customCardRes.createdCardId!)!;
+
+    const goldenLight = resolveTheme(getThemeById('golden-hour'), 'light');
+    const goldenDark = resolveTheme(getThemeById('golden-hour'), 'dark');
+    const gridDark = resolveTheme(getThemeById('gridline'), 'dark');
+
+    expect(resolveCardColorsForTheme(defaultCard, goldenLight).backgroundHex).toBe(goldenLight.palette.panelSurfaceHex);
+    expect(resolveCardColorsForTheme(defaultCard, goldenDark).backgroundHex).toBe(goldenDark.palette.panelSurfaceHex);
+    expect(resolveCardColorsForTheme(defaultCard, gridDark).backgroundHex).toBe(gridDark.palette.panelSurfaceHex);
+    expect(resolveCardColorsForTheme(defaultCard, goldenDark).backgroundHex).not.toBe(
+      resolveCardColorsForTheme(defaultCard, gridDark).backgroundHex
+    );
+    expect(resolveCardColorsForTheme(customCard, goldenDark).backgroundHex).toBe('#212A37');
+    expect(resolveCardColorsForTheme(customCard, gridDark).backgroundHex).toBe('#212A37');
+
+    // Reopen SQLite and confirm both profiles retain their independent themes
+    sqlite.closeAndCheckpoint();
+    const reopenedSqlite = new SummonSqliteStore(dir);
+    const reopenedCtrl = new WorkspaceController(persistence, imageStore, { sqliteStore: reopenedSqlite });
+    const reopenedProfiles = reopenedCtrl.getBootstrapState().profiles;
+    expect(reopenedProfiles.find((p) => p.id === personalId)?.themeSettings?.themeId).toBe('golden-hour');
+    expect(reopenedProfiles.find((p) => p.id === personalId)?.themeSettings?.backdropBlurStyle).toBe('softMist');
+    expect(reopenedProfiles.find((p) => p.id === workId)?.themeSettings?.themeId).toBe('gridline');
+    expect(reopenedProfiles.find((p) => p.id === workId)?.themeSettings?.backdropBlurStyle).toBe('none');
+    reopenedSqlite.closeAndCheckpoint();
   });
 });

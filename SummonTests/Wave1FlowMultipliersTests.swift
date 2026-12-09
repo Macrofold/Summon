@@ -312,10 +312,13 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertEqual(CardTypePickerCatalog.sections(matching: "").flatMap(\.types), initialSections)
         XCTAssertTrue(store.recentCardTypeBadgeSet(withinDays: 7, maxCount: 3).contains(.aiTask))
 
-        // 2. Last created card color is remembered for subsequent new cards
-        let remembered = store.preferredNewCardColor(for: .snippet)
-        XCTAssertEqual(remembered.backgroundHex, customBg)
-        XCTAssertEqual(remembered.foregroundHex, customFg)
+        // 2. Newly created cards stay on adaptive Theme Default even after creating a custom-colored card
+        let nextDefault = store.preferredNewCardColor(for: .snippet)
+        XCTAssertEqual(nextDefault.colorPresetId, ColorPalette.themeDefault.id)
+        XCTAssertEqual(nextDefault.backgroundHex, ColorPalette.themeDefault.backgroundHex)
+        XCTAssertEqual(nextDefault.foregroundHex, ColorPalette.themeDefault.foregroundHex)
+        XCTAssertNil(nextDefault.darkBackgroundHex)
+        XCTAssertNil(nextDefault.darkForegroundHex)
 
         // 3. Cards dropdown toggles cleanly and closes on topmost Escape / modal dismissal
         XCTAssertFalse(store.isMasterListDropdownOpen)

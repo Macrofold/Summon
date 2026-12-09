@@ -24,7 +24,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
   const showToast = useCanvasStore((s) => s.showToast);
   const dismissOnboarding = useCanvasStore((s) => s.dismissOnboarding);
   const [installingId, setInstallingId] = useState<string | null>(null);
-  const [applyBoardTheme, setApplyBoardTheme] = useState<boolean>(isFirstRun);
+  const [applyBoardTheme, setApplyBoardTheme] = useState<boolean>(true);
 
   const handleInstall = async (board: StarterBoardDescriptor) => {
     if (installingId) return;
@@ -37,7 +37,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
     }
     if (applyBoardTheme) {
       await mutate({
-        type: 'updatePortableSettings',
+        type: 'updateProfileTheme',
+        profileId: res.result?.firstImportedProfileId ?? undefined,
         patch: {
           themeId: board.themeId,
           surfaceEffect: 'themeDefault',
@@ -121,7 +122,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
             checked={applyBoardTheme}
             onChange={(e) => setApplyBoardTheme(e.target.checked)}
           />
-          <span>Apply each board&apos;s paired Lumen theme when installing</span>
+          <span>Apply board&apos;s paired theme to this profile</span>
         </label>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>

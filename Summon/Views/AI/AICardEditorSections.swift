@@ -288,7 +288,6 @@ struct AITaskEditorSectionView: View {
     }
 
     var body: some View {
-        let groups = store.aiAgentRegistry.groupedOptions(for: .aiTask)
         let banner = store.aiAgentRegistry.availabilityBanner(for: payload.providerId)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -310,33 +309,18 @@ struct AITaskEditorSectionView: View {
                 Text("Agent / Model")
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 104, alignment: .leading)
-                PlatformBrandLogoView(providerId: payload.providerId, size: 18)
-                Picker("", selection: Binding(
-                    get: { "\(payload.providerId)|\(payload.modelId)" },
-                    set: { combined in
-                        let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
-                        guard parts.count == 2 else { return }
-                        mutatePayload { p in
-                            p.providerId = parts[0]
-                            p.modelId = parts[1]
-                        }
-                    }
-                )) {
-                    let currentKey = "\(payload.providerId)|\(payload.modelId)"
-                    let allKeys = Set(groups.flatMap(\.options).map(\.id))
-                    if !allKeys.contains(currentKey) {
-                        Text("\(payload.providerId) · \(payload.modelId)").tag(currentKey)
-                    }
-                    ForEach(groups, id: \.category) { group in
-                        Section(group.category.displayTitle) {
-                            ForEach(group.options) { opt in
-                                Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                    .tag(opt.id)
-                            }
-                        }
+                AIAgentModelPickerView(
+                    cardType: .aiTask,
+                    selectedProviderId: payload.providerId,
+                    selectedModelId: payload.modelId,
+                    store: store,
+                    triggerStyle: .formField
+                ) { nextProvider, nextModel in
+                    mutatePayload { p in
+                        p.providerId = nextProvider
+                        p.modelId = nextModel
                     }
                 }
-                .labelsHidden()
             }
 
             if let banner {
@@ -532,7 +516,6 @@ struct AIChatEditorSectionView: View {
     }
 
     var body: some View {
-        let groups = store.aiAgentRegistry.groupedOptions(for: .aiChat)
         let banner = store.aiAgentRegistry.availabilityBanner(for: payload.providerId)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -553,33 +536,18 @@ struct AIChatEditorSectionView: View {
                 Text("Agent / Model")
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 96, alignment: .leading)
-                PlatformBrandLogoView(providerId: payload.providerId, size: 18)
-                Picker("", selection: Binding(
-                    get: { "\(payload.providerId)|\(payload.modelId)" },
-                    set: { combined in
-                        let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
-                        guard parts.count == 2 else { return }
-                        mutatePayload { p in
-                            p.providerId = parts[0]
-                            p.modelId = parts[1]
-                        }
-                    }
-                )) {
-                    let currentKey = "\(payload.providerId)|\(payload.modelId)"
-                    let allKeys = Set(groups.flatMap(\.options).map(\.id))
-                    if !allKeys.contains(currentKey) {
-                        Text("\(payload.providerId) · \(payload.modelId)").tag(currentKey)
-                    }
-                    ForEach(groups, id: \.category) { group in
-                        Section(group.category.displayTitle) {
-                            ForEach(group.options) { opt in
-                                Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                    .tag(opt.id)
-                            }
-                        }
+                AIAgentModelPickerView(
+                    cardType: .aiChat,
+                    selectedProviderId: payload.providerId,
+                    selectedModelId: payload.modelId,
+                    store: store,
+                    triggerStyle: .formField
+                ) { nextProvider, nextModel in
+                    mutatePayload { p in
+                        p.providerId = nextProvider
+                        p.modelId = nextModel
                     }
                 }
-                .labelsHidden()
             }
 
             let chatCap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)

@@ -293,7 +293,7 @@ struct DedicatedCardView: View {
                         cardType: card.cardType,
                         foregroundColor: fgColor,
                         isRunning: isRunning,
-                        runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.settings.runningGlowColorHex,
+                        runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.activeThemeSettings.runningGlowColorHex,
                         isFocused: isFocused,
                         compact: isCompact,
                         showTypeLabel: showLumenTypeHeader,
@@ -620,7 +620,7 @@ struct DedicatedCardView: View {
     ) -> some View {
         let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
         let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 6) {
             // Draggable top bar clearing top-left type badge & top-right mini-terminal buttons
@@ -668,7 +668,7 @@ struct DedicatedCardView: View {
                     session: session,
                     commandHint: card.terminalCommand,
                     isRunning: isRunning,
-                    runningGlowHex: store.settings.runningGlowColorHex,
+                    runningGlowHex: store.activeThemeSettings.runningGlowColorHex,
                     hostedInEditor: false
                 )
             } else {

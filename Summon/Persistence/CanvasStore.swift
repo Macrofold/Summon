@@ -372,6 +372,7 @@ public final class CanvasStore {
     @ObservationIgnored public var onDismissOverlayForLaunch: (() -> Void)?
     @ObservationIgnored public var onRequestShowOverlayInteractive: (() -> Void)?
     @ObservationIgnored public var onDismissAndAutoPaste: (() -> Void)?
+    @ObservationIgnored public var onOpenSettings: ((SettingsTab?) -> Void)?
     @ObservationIgnored public var previousFrontmostAppProvider: (() -> NSRunningApplication?)?
     public var activeZoneDrag: ActiveZoneDragState? = nil
     public var pendingLauncherConfirmCardId: UUID? = nil
@@ -441,7 +442,15 @@ public final class CanvasStore {
 
         let loaded = persistence.loadWorkspace()
         let snapshot = loaded.snapshot
-        let sortedProfiles = snapshot.profiles.sorted { $0.creationOrder < $1.creationOrder }
+        let legacyFallbackTheme = ProfileThemeSettings(from: snapshot.settings)
+        let sortedProfiles = snapshot.profiles
+            .sorted { $0.creationOrder < $1.creationOrder }
+            .map { profile -> Profile in
+                guard profile.themeSettings == nil else { return profile }
+                var migrated = profile
+                migrated.themeSettings = legacyFallbackTheme
+                return migrated
+            }
         self.activeProfileId = snapshot.settings.lastSelectedProfileId
             ?? sortedProfiles.first?.id
             ?? UUID()
@@ -538,38 +547,67 @@ public final class CanvasStore {
         return profiles[0]
     }
 
+    /// Resolves the effective per-profile theme configuration for `profileId` (falling back to global defaults
+    /// only for legacy profiles that have not yet stored per-profile theme settings).
+    public func themeSettings(forProfileId profileId: UUID) -> ProfileThemeSettings {
+        if let profile = profiles.first(where: { $0.id == profileId }),
+           let explicit = profile.themeSettings {
+            return explicit
+        }
+        return ProfileThemeSettings(from: settings)
+    }
+
+    /// The currently active profile's theme & surface configuration.
+    public var activeThemeSettings: ProfileThemeSettings {
+        themeSettings(forProfileId: activeProfileId)
+    }
+
+    public func savedCustomTheme(forProfileId profileId: UUID) -> CustomTheme? {
+        let targetId = themeSettings(forProfileId: profileId).themeId
+        return settings.customThemes.first(where: { $0.id == targetId })
+    }
+
+    public func baseBuiltInTheme(forProfileId profileId: UUID) -> AppTheme {
+        if let saved = savedCustomTheme(forProfileId: profileId) {
+            return ThemeCatalog.theme(id: saved.baseThemeId)
+        }
+        return ThemeCatalog.theme(id: themeSettings(forProfileId: profileId).themeId)
+    }
+
+    public func resolvedAppTheme(forProfileId profileId: UUID) -> AppTheme {
+        let profileTheme = themeSettings(forProfileId: profileId)
+        let base = baseBuiltInTheme(forProfileId: profileId)
+        if let saved = savedCustomTheme(forProfileId: profileId) {
+            return base.applying(
+                overrides: profileTheme.themeOverrides,
+                nameOverride: saved.name,
+                idOverride: saved.id,
+                taglineOverride: "Custom theme based on \(base.name) · \(profileTheme.backdropBlurStyle.displayName)"
+            )
+        }
+        if profileTheme.themeOverrides.isEmpty {
+            return base
+        }
+        return base.applying(overrides: profileTheme.themeOverrides)
+    }
+
     public var activeSavedCustomTheme: CustomTheme? {
-        settings.customThemes.first(where: { $0.id == settings.themeId })
+        savedCustomTheme(forProfileId: activeProfileId)
     }
 
     public var activeBaseBuiltInTheme: AppTheme {
-        if let saved = activeSavedCustomTheme {
-            return ThemeCatalog.theme(id: saved.baseThemeId)
-        }
-        return ThemeCatalog.theme(id: settings.themeId)
+        baseBuiltInTheme(forProfileId: activeProfileId)
     }
 
     public var activeTheme: AppTheme {
-        let base = activeBaseBuiltInTheme
-        if let saved = activeSavedCustomTheme {
-            return base.applying(
-                overrides: settings.themeOverrides,
-                nameOverride: saved.name,
-                idOverride: saved.id,
-                taglineOverride: "Custom theme based on \(base.name) · \(settings.backdropBlurStyle.displayName)"
-            )
-        }
-        if settings.themeOverrides.isEmpty {
-            return base
-        }
-        return base.applying(overrides: settings.themeOverrides)
+        resolvedAppTheme(forProfileId: activeProfileId)
     }
 
     public var activeThemeDisplayName: String {
         if let saved = activeSavedCustomTheme {
             return saved.name
         }
-        if settings.hasUnsavedThemeEdits {
+        if activeThemeSettings.hasUnsavedThemeEdits {
             return "Custom (\(activeBaseBuiltInTheme.name))"
         }
         return activeBaseBuiltInTheme.name
@@ -1201,14 +1239,15 @@ public final class CanvasStore {
                 createdAt: Date(),
                 creationOrder: nextOrder,
                 masterListFrame: StoredRect(defaultMasterFrame),
-                masterListScrollOffset: 0
+                masterListScrollOffset: 0,
+                themeSettings: .defaultSettings()
             )
             profiles.append(newProfile)
             cardIdsByProfile[newProfile.id] = []
             zoneIdsByProfile[newProfile.id] = []
             profileSyncMeta[newProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(newProfile.id)
-            enqueueWorkspaceUpsertIfSynced(newProfile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(newProfile, changedFields: ["name", "creationOrder", "masterListFrame", "themeSettings"])
             markPortableDirtyOnly()
             switchProfile(to: newProfile.id)
             return .success(newProfile)
@@ -1445,16 +1484,17 @@ public final class CanvasStore {
         return (UserDefaults.standard.dictionary(forKey: CanvasStore.recentCardTypeTimestampsKey) as? [String: Double]) ?? [:]
     }()
 
+    /// Newly created cards always start with `"theme_default"` (dynamic theme-following surface)
+    /// with `nil` explicit dark hexes so changing the profile's theme updates every uncustomized card
+    /// in both Light and Dark mode.
     public func preferredNewCardColor(for cardType: CardType) -> SavedCardColorChoice {
-        if let last = lastCreatedCardColor {
-            return last
-        }
         let preset = CardBehaviorRegistry.defaultColorPreset(for: cardType)
+        let isThemeDefault = (preset.id == ColorPalette.themeDefault.id)
         return SavedCardColorChoice(
             backgroundHex: preset.backgroundHex,
             foregroundHex: preset.foregroundHex,
-            darkBackgroundHex: preset.darkBackgroundHex,
-            darkForegroundHex: preset.darkForegroundHex,
+            darkBackgroundHex: isThemeDefault ? nil : preset.darkBackgroundHex,
+            darkForegroundHex: isThemeDefault ? nil : preset.darkForegroundHex,
             colorPresetId: preset.id
         )
     }
@@ -1580,17 +1620,9 @@ public final class CanvasStore {
         let finalTitle = allowsBlankTitle ? trimmedTitle : (trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle)
         let normalizedBg = ColorPalette.normalizeHex(draft.backgroundColorHex)
         let normalizedFg = ColorPalette.normalizeHex(draft.foregroundColorHex)
-        let normalizedDarkBg = draft.darkBackgroundColorHex.map(ColorPalette.normalizeHex)
-        let normalizedDarkFg = draft.darkForegroundColorHex.map(ColorPalette.normalizeHex)
-
-        // Remember this color so the next newly created card defaults to it automatically.
-        recordLastCreatedCardColor(
-            backgroundHex: normalizedBg,
-            foregroundHex: normalizedFg,
-            darkBackgroundHex: normalizedDarkBg,
-            darkForegroundHex: normalizedDarkFg,
-            colorPresetId: draft.colorPresetId
-        )
+        let isThemeDefault = (draft.colorPresetId == ColorPalette.themeDefault.id)
+        let normalizedDarkBg = isThemeDefault ? nil : draft.darkBackgroundColorHex.map(ColorPalette.normalizeHex)
+        let normalizedDarkFg = isThemeDefault ? nil : draft.darkForegroundColorHex.map(ColorPalette.normalizeHex)
 
         let card = Card(
             id: UUID(),
@@ -2377,102 +2409,142 @@ public final class CanvasStore {
         }
     }
 
+    /// Single owner for mutating the active profile's theme settings so theme & surface changes
+    /// remain strictly isolated to that profile and commit only that single profile row to SQLite.
+    private func mutateActiveProfileTheme(
+        immediate: Bool = true,
+        _ mutate: (inout ProfileThemeSettings) -> Void
+    ) {
+        guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
+        var current = profiles[idx].themeSettings ?? ProfileThemeSettings(from: settings)
+        let before = current
+        mutate(&current)
+        guard current != before || profiles[idx].themeSettings == nil else { return }
+        profiles[idx].themeSettings = current
+        dirtyProfileIds.insert(profiles[idx].id)
+        enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["themeSettings"])
+        if immediate {
+            markDirtyAndCommitAsync(portable: true, local: false)
+        } else {
+            markDirtyAndScheduleSave(portable: true, local: false)
+        }
+    }
+
     public func updateBackdropTintLight(_ value: Double) {
         let clamped = max(0.0, min(0.60, (value * 1000).rounded() / 1000))
-        guard abs(settings.backdropTintLight - clamped) > 0.0005 else { return }
-        settings.backdropTintLight = clamped
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty(immediate: false)
+        guard abs(activeThemeSettings.backdropTintLight - clamped) > 0.0005 else { return }
+        mutateActiveProfileTheme(immediate: false) { theme in
+            theme.backdropTintLight = clamped
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
     public func updateBackdropTintDark(_ value: Double) {
         let clamped = max(0.0, min(0.60, (value * 1000).rounded() / 1000))
-        guard abs(settings.backdropTintDark - clamped) > 0.0005 else { return }
-        settings.backdropTintDark = clamped
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty(immediate: false)
+        guard abs(activeThemeSettings.backdropTintDark - clamped) > 0.0005 else { return }
+        mutateActiveProfileTheme(immediate: false) { theme in
+            theme.backdropTintDark = clamped
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
     public func updateBackdropBlurStyle(_ style: BackdropBlurStyle) {
-        guard settings.backdropBlurStyle != style else { return }
-        settings.backdropBlurStyle = style
-        if style != .none && settings.backdropBlurIntensity < 0.02 {
-            settings.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
+        guard activeThemeSettings.backdropBlurStyle != style else { return }
+        mutateActiveProfileTheme { theme in
+            theme.backdropBlurStyle = style
+            if style != .none && theme.backdropBlurIntensity < 0.02 {
+                theme.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
+            }
+            theme.hasUnsavedThemeEdits = true
         }
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty()
     }
 
     public func updateBackdropBlurIntensity(_ value: Double) {
         let clamped = max(0.0, min(1.0, (value * 1000).rounded() / 1000))
-        guard abs(settings.backdropBlurIntensity - clamped) > 0.0005 else { return }
-        settings.backdropBlurIntensity = clamped
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty(immediate: false)
+        guard abs(activeThemeSettings.backdropBlurIntensity - clamped) > 0.0005 else { return }
+        mutateActiveProfileTheme(immediate: false) { theme in
+            theme.backdropBlurIntensity = clamped
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
     public func updateRunningGlowColor(hex: String) {
         let normalized = ColorPalette.normalizeHex(hex)
-        guard settings.runningGlowColorHex != normalized else { return }
-        settings.runningGlowColorHex = normalized
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty()
+        guard activeThemeSettings.runningGlowColorHex != normalized else { return }
+        mutateActiveProfileTheme { theme in
+            theme.runningGlowColorHex = normalized
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
     public func updateThemeOverrides(_ mutate: (inout ThemeOverrides) -> Void) {
-        var copy = settings.themeOverrides
+        var copy = activeThemeSettings.themeOverrides
         mutate(&copy)
-        guard copy != settings.themeOverrides else { return }
-        settings.themeOverrides = copy
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty()
+        guard copy != activeThemeSettings.themeOverrides else { return }
+        mutateActiveProfileTheme { theme in
+            theme.themeOverrides = copy
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
-    /// Saves the current edited theme configuration either back into the active "My Themes" entry
-    /// (when `saveAsNewName == nil` and a custom theme is active) or as a brand-new saved theme in "My Themes".
+    /// Saves the active profile's current edited theme configuration either back into its active
+    /// "My Themes" entry (when `saveAsNewName == nil` and a custom theme is active) or as a brand-new
+    /// saved theme in the shared "My Themes" library, binding only the active profile to the new entry.
     @discardableResult
     public func saveCurrentTheme(asNewName saveAsNewName: String? = nil) -> CustomTheme {
         let now = Date()
+        let current = activeThemeSettings
         if let newName = saveAsNewName?.trimmingCharacters(in: .whitespacesAndNewlines), !newName.isEmpty {
             let created = CustomTheme(
                 name: newName,
                 baseThemeId: activeBaseBuiltInTheme.id,
-                surfaceEffect: settings.surfaceEffect,
-                backdropBlurStyle: settings.backdropBlurStyle,
-                backdropBlurIntensity: settings.backdropBlurIntensity,
-                backdropTintLight: settings.backdropTintLight,
-                backdropTintDark: settings.backdropTintDark,
-                runningGlowColorHex: settings.runningGlowColorHex,
-                overrides: settings.themeOverrides,
+                surfaceEffect: current.surfaceEffect,
+                backdropBlurStyle: current.backdropBlurStyle,
+                backdropBlurIntensity: current.backdropBlurIntensity,
+                backdropTintLight: current.backdropTintLight,
+                backdropTintDark: current.backdropTintDark,
+                runningGlowColorHex: current.runningGlowColorHex,
+                overrides: current.themeOverrides,
                 createdAt: now,
                 updatedAt: now
             )
             settings.customThemes.insert(created, at: 0)
-            settings.themeId = created.id
-            settings.hasUnsavedThemeEdits = false
             dirtyCustomThemeIds.insert(created.id)
-            dirtyPortableSettingsFlag = true
             enqueueCustomThemeUpsertIfSignedIn(created)
-            markDirtyAndCommitAsync()
+            if let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) {
+                profiles[idx].themeSettings = ProfileThemeSettings(from: created)
+                dirtyProfileIds.insert(profiles[idx].id)
+                enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["themeSettings"])
+            }
+            markDirtyAndCommitAsync(portable: true, local: false)
             return created
         }
 
-        if let idx = settings.customThemes.firstIndex(where: { $0.id == settings.themeId }) {
+        if let idx = settings.customThemes.firstIndex(where: { $0.id == current.themeId }) {
             var existing = settings.customThemes[idx]
-            existing.surfaceEffect = settings.surfaceEffect
-            existing.backdropBlurStyle = settings.backdropBlurStyle
-            existing.backdropBlurIntensity = settings.backdropBlurIntensity
-            existing.backdropTintLight = settings.backdropTintLight
-            existing.backdropTintDark = settings.backdropTintDark
-            existing.runningGlowColorHex = settings.runningGlowColorHex
-            existing.overrides = settings.themeOverrides
+            existing.surfaceEffect = current.surfaceEffect
+            existing.backdropBlurStyle = current.backdropBlurStyle
+            existing.backdropBlurIntensity = current.backdropBlurIntensity
+            existing.backdropTintLight = current.backdropTintLight
+            existing.backdropTintDark = current.backdropTintDark
+            existing.runningGlowColorHex = current.runningGlowColorHex
+            existing.overrides = current.themeOverrides
             existing.updatedAt = now
             settings.customThemes[idx] = existing
-            settings.hasUnsavedThemeEdits = false
             dirtyCustomThemeIds.insert(existing.id)
-            dirtyPortableSettingsFlag = true
             enqueueCustomThemeUpsertIfSignedIn(existing)
-            markDirtyAndCommitAsync()
+
+            let refreshed = ProfileThemeSettings(from: existing)
+            for pIdx in profiles.indices {
+                let pTheme = profiles[pIdx].themeSettings ?? ProfileThemeSettings(from: settings)
+                if profiles[pIdx].id == activeProfileId
+                    || (pTheme.themeId == existing.id && !pTheme.hasUnsavedThemeEdits) {
+                    profiles[pIdx].themeSettings = refreshed
+                    dirtyProfileIds.insert(profiles[pIdx].id)
+                    enqueueWorkspaceUpsertIfSynced(profiles[pIdx], changedFields: ["themeSettings"])
+                }
+            }
+            markDirtyAndCommitAsync(portable: true, local: false)
             return existing
         }
 
@@ -2498,11 +2570,26 @@ public final class CanvasStore {
         dirtyCustomThemeIds.remove(id)
         deletedCustomThemeIds.insert(id)
         enqueueCustomThemeDeleteIfSignedIn(themeId: id)
-        if settings.themeId == removed.id {
-            updateTheme(id: removed.baseThemeId)
-        } else {
-            markDirtyAndCommitAsync()
+
+        for pIdx in profiles.indices {
+            let pTheme = profiles[pIdx].themeSettings ?? ProfileThemeSettings(from: settings)
+            if pTheme.themeId == removed.id {
+                profiles[pIdx].themeSettings = ProfileThemeSettings.forBuiltInTheme(
+                    id: removed.baseThemeId,
+                    backdropBlurStyle: pTheme.backdropBlurStyle,
+                    backdropBlurIntensity: pTheme.backdropBlurIntensity,
+                    backdropTintLight: pTheme.backdropTintLight,
+                    backdropTintDark: pTheme.backdropTintDark
+                )
+                dirtyProfileIds.insert(profiles[pIdx].id)
+                enqueueWorkspaceUpsertIfSynced(profiles[pIdx], changedFields: ["themeSettings"])
+            }
         }
+        if settings.themeId == removed.id {
+            settings.themeId = ThemeCatalog.theme(id: removed.baseThemeId).id
+            dirtyPortableSettingsFlag = true
+        }
+        markDirtyAndCommitAsync(portable: true, local: false)
     }
 
     public func revertUnsavedThemeEdits() {
@@ -2510,34 +2597,16 @@ public final class CanvasStore {
             applySavedCustomTheme(saved)
         } else {
             let baseTheme = activeBaseBuiltInTheme
-            settings.themeId = baseTheme.id
-            settings.surfaceEffect = .themeDefault
-            settings.themeOverrides = ThemeOverrides()
-            settings.backdropBlurStyle = AppSettings.defaultBackdropBlurStyle
-            settings.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
-            settings.backdropTintLight = AppSettings.defaultBackdropTintLight
-            settings.backdropTintDark = AppSettings.defaultBackdropTintDark
-            settings.runningGlowColorHex = baseTheme.defaultRunningGlowHex
-            settings.hasUnsavedThemeEdits = false
-            markPortableSettingsDirty()
+            mutateActiveProfileTheme { theme in
+                theme = ProfileThemeSettings.forBuiltInTheme(id: baseTheme.id)
+            }
         }
     }
 
-    private func applyCustomThemeFields(_ custom: CustomTheme) {
-        settings.themeId = custom.id
-        settings.surfaceEffect = custom.surfaceEffect
-        settings.backdropBlurStyle = custom.backdropBlurStyle
-        settings.backdropBlurIntensity = custom.backdropBlurIntensity
-        settings.backdropTintLight = custom.backdropTintLight
-        settings.backdropTintDark = custom.backdropTintDark
-        settings.runningGlowColorHex = custom.runningGlowColorHex
-        settings.themeOverrides = custom.overrides
-        settings.hasUnsavedThemeEdits = false
-    }
-
     private func applySavedCustomTheme(_ custom: CustomTheme) {
-        applyCustomThemeFields(custom)
-        markPortableSettingsDirty()
+        mutateActiveProfileTheme { theme in
+            theme = ProfileThemeSettings(from: custom)
+        }
     }
 
     /// Inserts a pre-constructed card (used for tests / benchmarks).
@@ -3032,17 +3101,6 @@ public final class CanvasStore {
         pruneUnreferencedImageAssets()
     }
 
-    private func rememberEditedCardColor(cardId: UUID) {
-        guard let updated = cardsById[cardId] else { return }
-        recordLastCreatedCardColor(
-            backgroundHex: updated.backgroundColorHex,
-            foregroundHex: updated.foregroundColorHex,
-            darkBackgroundHex: updated.darkBackgroundColorHex,
-            darkForegroundHex: updated.darkForegroundColorHex,
-            colorPresetId: updated.colorPresetId
-        )
-    }
-
     public func applyColorPreset(cardId: UUID, preset: CardColorPreset) {
         mutateCard(cardId) { card in
             card.backgroundColorHex = preset.backgroundHex
@@ -3056,14 +3114,17 @@ public final class CanvasStore {
             }
             card.colorPresetId = preset.id
         }
-        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardBackgroundColor(cardId: UUID, hex: String) {
         let normalized = ColorPalette.normalizeHex(hex)
+        let themeLightFg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.textPrimaryHex }
+            ?? activeTheme.light.textPrimaryHex
         mutateCard(cardId) { card in
+            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
             card.backgroundColorHex = normalized
-            if card.colorPresetId == ColorPalette.themeDefault.id {
+            if wasThemeDefault {
+                card.foregroundColorHex = themeLightFg
                 card.colorPresetId = nil
             } else {
                 card.colorPresetId = ColorPalette.matchingPreset(
@@ -3072,14 +3133,17 @@ public final class CanvasStore {
                 )?.id
             }
         }
-        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardForegroundColor(cardId: UUID, hex: String) {
         let normalized = ColorPalette.normalizeHex(hex)
+        let themeLightBg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.panelSurfaceHex }
+            ?? activeTheme.light.panelSurfaceHex
         mutateCard(cardId) { card in
+            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
             card.foregroundColorHex = normalized
-            if card.colorPresetId == ColorPalette.themeDefault.id {
+            if wasThemeDefault {
+                card.backgroundColorHex = themeLightBg
                 card.colorPresetId = nil
             } else {
                 card.colorPresetId = ColorPalette.matchingPreset(
@@ -3088,35 +3152,40 @@ public final class CanvasStore {
                 )?.id
             }
         }
-        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardDarkBackgroundColor(cardId: UUID, hex: String) {
         let normalized = ColorPalette.normalizeHex(hex)
+        let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
         mutateCard(cardId) { card in
+            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
+            if wasThemeDefault {
+                card.backgroundColorHex = cardTheme.light.panelSurfaceHex
+                card.foregroundColorHex = cardTheme.light.textPrimaryHex
+                card.colorPresetId = nil
+            }
             card.darkBackgroundColorHex = normalized
             if card.darkForegroundColorHex == nil {
                 card.darkForegroundColorHex = ColorPalette.isDarkColor(normalized) ? "#ECEEF4" : "#1D1D1F"
             }
-            if card.colorPresetId == ColorPalette.themeDefault.id {
-                card.colorPresetId = nil
-            }
         }
-        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardDarkForegroundColor(cardId: UUID, hex: String) {
         let normalized = ColorPalette.normalizeHex(hex)
+        let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
         mutateCard(cardId) { card in
-            card.darkForegroundColorHex = normalized
-            if card.darkBackgroundColorHex == nil {
-                card.darkBackgroundColorHex = ColorPalette.themeDefault.darkBackgroundHex
-            }
-            if card.colorPresetId == ColorPalette.themeDefault.id {
+            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
+            if wasThemeDefault {
+                card.backgroundColorHex = cardTheme.light.panelSurfaceHex
+                card.foregroundColorHex = cardTheme.light.textPrimaryHex
                 card.colorPresetId = nil
             }
+            card.darkForegroundColorHex = normalized
+            if card.darkBackgroundColorHex == nil {
+                card.darkBackgroundColorHex = cardTheme.dark.panelSurfaceHex
+            }
         }
-        rememberEditedCardColor(cardId: cardId)
     }
 
     /// Directly toggles dedicated canvas visibility without copying, deleting, or opening Edit (§11, A25).
@@ -3549,19 +3618,21 @@ public final class CanvasStore {
         let chosenTheme = ThemeCatalog.theme(id: id)
         let validId = chosenTheme.id
         let pairedGlow = chosenTheme.defaultRunningGlowHex
+        let current = activeThemeSettings
         // Preset-Sync: choosing a built-in theme applies its palette, signature surface finish,
-        // paired glow indicator color, and clears any unsaved per-theme custom overrides.
-        guard settings.themeId != validId
-                || settings.surfaceEffect != .themeDefault
-                || settings.runningGlowColorHex != pairedGlow
-                || !settings.themeOverrides.isEmpty
-                || settings.hasUnsavedThemeEdits else { return }
-        settings.themeId = validId
-        settings.surfaceEffect = .themeDefault
-        settings.runningGlowColorHex = pairedGlow
-        settings.themeOverrides = ThemeOverrides()
-        settings.hasUnsavedThemeEdits = false
-        markPortableSettingsDirty()
+        // paired glow indicator color, and clears any unsaved per-theme custom overrides for ONLY the active profile.
+        guard current.themeId != validId
+                || current.surfaceEffect != .themeDefault
+                || current.runningGlowColorHex != pairedGlow
+                || !current.themeOverrides.isEmpty
+                || current.hasUnsavedThemeEdits else { return }
+        mutateActiveProfileTheme { theme in
+            theme.themeId = validId
+            theme.surfaceEffect = .themeDefault
+            theme.runningGlowColorHex = pairedGlow
+            theme.themeOverrides = ThemeOverrides()
+            theme.hasUnsavedThemeEdits = false
+        }
     }
 
     public func updateSurfaceEffect(_ effect: SurfaceEffectPreference) {
@@ -3572,10 +3643,11 @@ public final class CanvasStore {
         let canonical: SurfaceEffectPreference = (resolved == baseMaterial)
             ? .themeDefault
             : SurfaceEffectPreference.from(material: resolved)
-        guard settings.surfaceEffect != canonical else { return }
-        settings.surfaceEffect = canonical
-        settings.hasUnsavedThemeEdits = true
-        markPortableSettingsDirty()
+        guard activeThemeSettings.surfaceEffect != canonical else { return }
+        mutateActiveProfileTheme { theme in
+            theme.surfaceEffect = canonical
+            theme.hasUnsavedThemeEdits = true
+        }
     }
 
     public func updateSurfaceMaterial(_ material: ThemeMaterialStyle) {
@@ -3615,11 +3687,22 @@ public final class CanvasStore {
     /// Captures an immutable snapshot of portable state synchronously on `@MainActor` (`< 1 ms`)
     /// so `WorkspaceExchangeService.buildExportData(...)` can encode JSON & Base64 images off the UI thread.
     public func makeExportSnapshot() -> ExportSnapshot {
-        ExportSnapshot(
+        var exportedSettings = PortableSettings(from: settings)
+        let active = activeThemeSettings
+        exportedSettings.themeId = active.themeId
+        exportedSettings.surfaceEffect = active.surfaceEffect
+        exportedSettings.backdropTintLight = active.backdropTintLight
+        exportedSettings.backdropTintDark = active.backdropTintDark
+        exportedSettings.backdropBlurStyle = active.backdropBlurStyle
+        exportedSettings.backdropBlurIntensity = active.backdropBlurIntensity
+        exportedSettings.runningGlowColorHex = active.runningGlowColorHex
+        exportedSettings.themeOverrides = active.themeOverrides
+        exportedSettings.hasUnsavedThemeEdits = active.hasUnsavedThemeEdits
+        return ExportSnapshot(
             profiles: profiles,
             zones: Array(zonesById.values),
             cards: Array(cardsById.values),
-            portableSettings: PortableSettings(from: settings)
+            portableSettings: exportedSettings
         )
     }
 
@@ -3748,6 +3831,9 @@ public final class CanvasStore {
             deletedProfileIds.insert(placeholder.id)
         }
 
+        let themeMerge = mergeImportedCustomThemes(envelope: envelope, options: options)
+        let onlyImportedCustomThemeId = themeMerge.importedCount == 1 ? themeMerge.themeIdRemap.values.first : nil
+
         var existingNamesLower = Set(profiles.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
         var nextOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
         var profileIdMap: [UUID: UUID] = [:]
@@ -3761,6 +3847,13 @@ public final class CanvasStore {
             copy.id = newId
             copy.name = finalName
             copy.creationOrder = nextOrder
+            copy.themeSettings = resolvedImportedProfileTheme(
+                importedProfileTheme: imported.themeSettings,
+                envelopeAppearance: envelope.appearance,
+                onlyImportedCustomThemeId: onlyImportedCustomThemeId,
+                themeIdRemap: themeMerge.themeIdRemap,
+                applyImportedTheme: options.applyImportedActiveTheme
+            )
             nextOrder += 1
             newProfiles.append(copy)
         }
@@ -3802,7 +3895,7 @@ public final class CanvasStore {
             zoneIdsByProfile[profile.id] = []
             profileSyncMeta[profile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(profile.id)
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings", "themeSettings"])
         }
         for zone in importedZones {
             zonesById[zone.id] = zone
@@ -3821,7 +3914,14 @@ public final class CanvasStore {
         }
         backlinkVersion += 1
 
-        let themeMerge = mergeImportedThemesIfRequested(envelope: envelope, options: options)
+        if options.applyImportedActiveTheme, let appearance = envelope.appearance {
+            settings.appearancePreference = appearance.appearancePreference
+            dirtyPortableSettingsFlag = true
+            if syncMetadata.syncActiveAppearance {
+                enqueuePreferencesUpsertIfSynced()
+            }
+            onAppearanceChanged?(settings.appearancePreference)
+        }
 
         // Incrementally indexed above: existing profiles keep their warm searchIndexByProfile caches intact!
         let firstImportedProfileId = newProfiles.first?.id
@@ -3896,7 +3996,30 @@ public final class CanvasStore {
         backlinkVersion += 1
         searchIndexByProfile.removeValue(forKey: activeProfileId)
 
-        let themeMerge = mergeImportedThemesIfRequested(envelope: envelope, options: options)
+        let themeMerge = mergeImportedCustomThemes(envelope: envelope, options: options)
+        if options.applyImportedActiveTheme {
+            let onlyImportedCustomThemeId = themeMerge.importedCount == 1 ? themeMerge.themeIdRemap.values.first : nil
+            let targetTheme = resolvedImportedProfileTheme(
+                importedProfileTheme: envelope.profiles.first?.themeSettings,
+                envelopeAppearance: envelope.appearance,
+                onlyImportedCustomThemeId: onlyImportedCustomThemeId,
+                themeIdRemap: themeMerge.themeIdRemap,
+                applyImportedTheme: true
+            )
+            if let activeIdx = profiles.firstIndex(where: { $0.id == activeProfileId }) {
+                profiles[activeIdx].themeSettings = targetTheme
+                dirtyProfileIds.insert(activeProfileId)
+                enqueueWorkspaceUpsertIfSynced(profiles[activeIdx], changedFields: ["themeSettings"])
+            }
+            if let appearance = envelope.appearance {
+                settings.appearancePreference = appearance.appearancePreference
+                dirtyPortableSettingsFlag = true
+                if syncMetadata.syncActiveAppearance {
+                    enqueuePreferencesUpsertIfSynced()
+                }
+                onAppearanceChanged?(settings.appearancePreference)
+            }
+        }
         rebuildActiveProfileCaches()
         markDirtyAndCommitAsync(portable: true, local: false)
 
@@ -3935,6 +4058,7 @@ public final class CanvasStore {
         invalidateProfileBindingCache()
 
         let previousProfiles = profiles
+        let previousActiveTheme = activeThemeSettings
         let previousZones = Array(zonesById.values)
         let previousCards = Array(cardsById.values)
         let previousCustomThemeIds = settings.customThemes.map(\.id)
@@ -4025,6 +4149,21 @@ public final class CanvasStore {
             importedThemeCount = envelope.customThemes.count
         }
 
+        // Resolve per-profile theme settings on each replaced profile after custom themes are finalized.
+        for idx in profiles.indices {
+            if options.applyImportedActiveTheme {
+                profiles[idx].themeSettings = resolvedImportedProfileTheme(
+                    importedProfileTheme: profiles[idx].themeSettings,
+                    envelopeAppearance: envelope.appearance,
+                    onlyImportedCustomThemeId: nil,
+                    themeIdRemap: [:],
+                    applyImportedTheme: true
+                )
+            } else {
+                profiles[idx].themeSettings = previousActiveTheme
+            }
+        }
+
         let survivingThemeIds = Set(settings.customThemes.map(\.id))
         for oldThemeId in previousCustomThemeIds where !survivingThemeIds.contains(oldThemeId) {
             enqueueCustomThemeDeleteIfSignedIn(themeId: oldThemeId)
@@ -4035,8 +4174,8 @@ public final class CanvasStore {
         }
         customThemeSyncMeta = nextCustomThemeSyncMeta
 
-        for profile in sortedProfiles {
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+        for profile in profiles {
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings", "themeSettings"])
         }
         for zone in replacedZonesById.values {
             enqueueZoneUpsertIfSynced(zone)
@@ -4084,7 +4223,7 @@ public final class CanvasStore {
         )
     }
 
-    private func mergeImportedThemesIfRequested(
+    private func mergeImportedCustomThemes(
         envelope: SummonExportEnvelope,
         options: ImportOptions
     ) -> (themeIdRemap: [String: String], importedCount: Int) {
@@ -4121,41 +4260,41 @@ public final class CanvasStore {
             }
         }
 
-        if options.applyImportedActiveTheme {
-            if let appearance = envelope.appearance {
-                let targetThemeId = themeIdRemap[appearance.themeId] ?? appearance.themeId
-                if let matchedCustom = settings.customThemes.first(where: { $0.id == targetThemeId }) {
-                    applyCustomThemeFields(matchedCustom)
-                    settings.appearancePreference = appearance.appearancePreference
-                    onAppearanceChanged?(settings.appearancePreference)
-                } else {
-                    settings.appearancePreference = appearance.appearancePreference
-                    settings.themeId = ThemeCatalog.theme(id: targetThemeId).id
-                    settings.surfaceEffect = appearance.surfaceEffect
-                    settings.backdropTintLight = appearance.backdropTintLight
-                    settings.backdropTintDark = appearance.backdropTintDark
-                    settings.backdropBlurStyle = appearance.backdropBlurStyle
-                    settings.backdropBlurIntensity = appearance.backdropBlurIntensity
-                    settings.runningGlowColorHex = appearance.runningGlowColorHex
-                    settings.themeOverrides = appearance.themeOverrides
-                    settings.hasUnsavedThemeEdits = appearance.hasUnsavedThemeEdits
-                    onAppearanceChanged?(settings.appearancePreference)
-                }
-                dirtyPortableSettingsFlag = true
-                if syncMetadata.syncActiveAppearance {
-                    enqueuePreferencesUpsertIfSynced()
-                }
-            } else if importedCount == 1, let onlyImportedId = themeIdRemap.values.first,
-                      let matchedCustom = settings.customThemes.first(where: { $0.id == onlyImportedId }) {
-                applyCustomThemeFields(matchedCustom)
-                dirtyPortableSettingsFlag = true
-                if syncMetadata.syncActiveAppearance {
-                    enqueuePreferencesUpsertIfSynced()
-                }
-            }
+        return (themeIdRemap, importedCount)
+    }
+
+    private func resolvedImportedProfileTheme(
+        importedProfileTheme: ProfileThemeSettings?,
+        envelopeAppearance: PortableSettings?,
+        onlyImportedCustomThemeId: String?,
+        themeIdRemap: [String: String],
+        applyImportedTheme: Bool
+    ) -> ProfileThemeSettings {
+        guard applyImportedTheme else {
+            return .defaultSettings()
+        }
+        var candidate: ProfileThemeSettings
+        if let importedProfileTheme {
+            candidate = importedProfileTheme
+        } else if let envelopeAppearance {
+            candidate = ProfileThemeSettings(from: envelopeAppearance)
+        } else if let onlyId = onlyImportedCustomThemeId,
+                  let matchedCustom = settings.customThemes.first(where: { $0.id == onlyId }) {
+            return ProfileThemeSettings(from: matchedCustom)
+        } else {
+            return .defaultSettings()
         }
 
-        return (themeIdRemap, importedCount)
+        let remappedId = themeIdRemap[candidate.themeId] ?? candidate.themeId
+        if let matchedCustom = settings.customThemes.first(where: { $0.id == remappedId }) {
+            candidate.themeId = matchedCustom.id
+            if !candidate.hasUnsavedThemeEdits {
+                return ProfileThemeSettings(from: matchedCustom)
+            }
+            return candidate
+        }
+        candidate.themeId = ThemeCatalog.theme(id: remappedId).id
+        return candidate
     }
 
     private func resolvedImportedAssetId(_ original: String?, remap: [String: String]) -> String? {

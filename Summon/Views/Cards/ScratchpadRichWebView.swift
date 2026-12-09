@@ -337,9 +337,39 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
     let onCopyCodeBlock: (String) -> Void
     let onInteractionStart: () -> Void
     let onEscapeReleaseFocus: () -> Void
+    var onPainted: () -> Void = {}
+    var onAutoFocusApplied: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
+    }
+
+    private func makeInitialHydrationScript() -> WKUserScript? {
+        let payload: [String: Any] = [
+            "markdown": markdown,
+            "isLocked": isLocked,
+            "bgHex": backgroundHex,
+            "fgHex": foregroundHex,
+            "accentHex": accentHex,
+            "accentTextHex": accentTextHex,
+            "isDark": isDark,
+            "fontSize": fontSize,
+            "autoFocus": autoFocusOnMount,
+        ]
+        guard let json = ScratchpadWebEditorController.jsonLiteral(payload) else { return nil }
+        let safeBg = ScratchpadWebEditorController.jsonLiteral(backgroundHex) ?? "\"transparent\""
+        let safeFg = ScratchpadWebEditorController.jsonLiteral(foregroundHex) ?? "\"inherit\""
+        let source = """
+        window.__summonScratchpadInitial = \(json);
+        (function() {
+          try {
+            var s = document.createElement('style');
+            s.textContent = 'html,body{background:' + \(safeBg) + ' !important;color:' + \(safeFg) + ' !important;}';
+            (document.head || document.documentElement).appendChild(s);
+          } catch (e) {}
+        })();
+        """
+        return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
     func makeNSView(context: Context) -> ScratchpadRichWebView {
@@ -347,6 +377,10 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         let weakHandler = WeakScratchpadMessageHandler(target: context.coordinator)
         config.userContentController.add(weakHandler, name: ScratchpadRichWebViewPool.messageHandlerName)
+        if let initScript = makeInitialHydrationScript() {
+            config.userContentController.addUserScript(initScript)
+            context.coordinator.recordInitialPushedSignature(from: self)
+        }
 
         let webView = ScratchpadRichWebView(frame: NSRect(x: 0, y: 0, width: 280, height: 180), configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -392,6 +426,17 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ webView: ScratchpadRichWebView, coordinator: Coordinator) {
+        coordinator.revealFallbackTask?.cancel()
+        coordinator.revealFallbackTask = nil
+        if coordinator.isReady && !coordinator.parent.isLocked {
+            let onChanged = coordinator.parent.onMarkdownChanged
+            let fallback = coordinator.parent.markdown
+            webView.evaluateJavaScript("window.summonScratchpad?.flushNow();") { result, _ in
+                if let md = result as? String, md != fallback {
+                    Task { @MainActor in onChanged(md) }
+                }
+            }
+        }
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: ScratchpadRichWebViewPool.messageHandlerName
@@ -412,7 +457,9 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
         var parent: ScratchpadRichWebViewRepresentable
         weak var webView: ScratchpadRichWebView?
         var isReady: Bool = false
+        var hasPainted: Bool = false
         var lastBackgroundHex: String
+        var revealFallbackTask: Task<Void, Never>?
         private var lastPushedSignature: StateSignature?
 
         private struct StateSignature: Equatable {
@@ -429,6 +476,34 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
         init(parent: ScratchpadRichWebViewRepresentable) {
             self.parent = parent
             self.lastBackgroundHex = parent.backgroundHex
+        }
+
+        func recordInitialPushedSignature(from rep: ScratchpadRichWebViewRepresentable) {
+            lastPushedSignature = StateSignature(
+                markdown: rep.markdown,
+                isLocked: rep.isLocked,
+                backgroundHex: rep.backgroundHex,
+                foregroundHex: rep.foregroundHex,
+                accentHex: rep.accentHex,
+                accentTextHex: rep.accentTextHex,
+                isDark: rep.isDark,
+                fontSize: rep.fontSize
+            )
+        }
+
+        private func revealWebViewIfNeeded() {
+            revealFallbackTask?.cancel()
+            revealFallbackTask = nil
+            guard !hasPainted else { return }
+            hasPainted = true
+            if let webView {
+                webView.alphaValue = 1
+                if parent.autoFocusOnMount && !parent.isLocked {
+                    webView.window?.makeFirstResponder(webView)
+                    parent.onAutoFocusApplied()
+                }
+            }
+            parent.onPainted()
         }
 
         func pushStateToJS(autoFocus: Bool) {
@@ -475,14 +550,21 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
             switch type {
             case "ready":
                 isReady = true
-                pushStateToJS(autoFocus: parent.autoFocusOnMount)
                 parent.controller.isEditorReady = true
-                if let webView {
-                    webView.alphaValue = 1
-                    if parent.autoFocusOnMount && !parent.isLocked {
-                        webView.window?.makeFirstResponder(webView)
+                // Push any state diff that occurred while WebKit was loading, or force autofocus if requested.
+                pushStateToJS(autoFocus: parent.autoFocusOnMount)
+                // Wait for the double-rAF `painted` callback so TipTap's styled DOM is composited before revealing.
+                // Safety fallback ensures the editor is never stuck hidden if a custom bundle omits `painted`.
+                if !hasPainted && revealFallbackTask == nil {
+                    revealFallbackTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        guard !Task.isCancelled else { return }
+                        self?.revealWebViewIfNeeded()
                     }
                 }
+
+            case "painted":
+                revealWebViewIfNeeded()
 
             case "change":
                 guard let md = dict["markdown"] as? String else { return }
@@ -527,7 +609,9 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
                 }
 
             case "escape":
-                if let window = webView?.window {
+                if let panel = webView?.window as? OverlayPanel {
+                    panel.resetFocusToCanvasSink()
+                } else if let window = webView?.window {
                     window.makeFirstResponder(nil)
                 }
                 parent.onEscapeReleaseFocus()

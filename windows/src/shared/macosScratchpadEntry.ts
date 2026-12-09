@@ -44,6 +44,7 @@ declare global {
         summonScratchpad?: WebKitMessageHandler;
       };
     };
+    __summonScratchpadInitial?: HostThemePayload;
     summonScratchpad?: {
       initOrUpdate: (payload: HostThemePayload) => void;
       runCommand: (command: ScratchpadFormatCommand) => void;
@@ -189,6 +190,19 @@ if (mountEl) {
     if (document.visibilityState === 'hidden') flushMarkdown(editor);
   });
 
+  let hasNotifiedFirstPaint = false;
+  const notifyPaintedAfterLayout = () => {
+    if (hasNotifiedFirstPaint) return;
+    hasNotifiedFirstPaint = true;
+    // Double rAF guarantees CSS vars + TipTap DOM have committed to WebKit's compositor
+    // before Swift reveals `WKWebView.alphaValue = 1`, eliminating white-flash flicker.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        postToSwift({ type: 'painted' });
+      });
+    });
+  };
+
   window.summonScratchpad = {
     initOrUpdate(payload: HostThemePayload) {
       applyThemeVars(payload);
@@ -210,6 +224,7 @@ if (mountEl) {
         window.requestAnimationFrame(() => editor.commands.focus('end'));
       }
       emitSelectionState(editor);
+      notifyPaintedAfterLayout();
     },
 
     runCommand(command: ScratchpadFormatCommand) {
@@ -255,5 +270,8 @@ if (mountEl) {
     },
   };
 
+  if (window.__summonScratchpadInitial) {
+    window.summonScratchpad.initOrUpdate(window.__summonScratchpadInitial);
+  }
   postToSwift({ type: 'ready' });
 }

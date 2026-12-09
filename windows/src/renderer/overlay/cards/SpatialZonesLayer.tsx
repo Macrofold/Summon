@@ -46,7 +46,10 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const termStates = useCanvasStore((s) => s.terminalStatesByCardId);
   const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
   const aiBadges = useCanvasStore((s) => s.aiBadgeByCardId);
-  const glowHex = useCanvasStore((s) => s.settings.runningGlowColorHex);
+  const glowHex = useCanvasStore((s) => {
+    const owner = s.profiles.find((p) => p.id === zone.profileId) ?? s.profiles.find((p) => p.id === s.activeProfileId);
+    return owner?.themeSettings?.runningGlowColorHex ?? s.settings.runningGlowColorHex;
+  });
 
   const [liveResizeFrame, setLiveResizeFrame] = useState<StoredRect | null>(null);
   const pendingResizeRef = useRef<StoredRect | null>(null);

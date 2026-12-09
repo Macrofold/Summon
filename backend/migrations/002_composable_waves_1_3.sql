@@ -8,6 +8,8 @@ ALTER TABLE entitlements
 ALTER TABLE workspaces
     ADD COLUMN IF NOT EXISTS app_bindings JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE workspaces
+    ADD COLUMN IF NOT EXISTS theme_settings JSONB;
+ALTER TABLE workspaces
     ADD COLUMN IF NOT EXISTS extra_fields JSONB NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS zones (

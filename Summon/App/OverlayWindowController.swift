@@ -467,12 +467,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
 
         // 1.5 Pre-paint App-Aware Auto-Profile Switching synchronously BEFORE layout & flush (`< 0.2 ms`, `EXP08a`)
+        let previousProfileId = store.activeProfileId
         if !preserveActiveModal {
             store.applyAutoProfileSwitchIfNeeded(
                 bundleId: previousFrontmostApp?.bundleIdentifier,
                 appName: previousFrontmostApp?.localizedName
             )
         }
+        let profileChanged = (store.activeProfileId != previousProfileId)
 
         // 2. Select the display containing the mouse pointer; fixed for this invocation (§3.2)
         let targetScreen = screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
@@ -497,9 +499,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         installLocalEventMonitors()
 
-        // Pre-layout & flush strictly on initial paint or display/appearance change while hidden,
+        // Pre-layout & flush strictly on initial paint or display/appearance/profile change while hidden,
         // then reveal instantaneously (0 ms) — skipping 12+ WindowServer full-screen backdrop-blur alpha-fade frames!
-        if !hasCompletedInitialPaint || frameChanged || appearanceChanged {
+        if !hasCompletedInitialPaint || frameChanged || appearanceChanged || profileChanged {
             panel.alphaValue = 0.0
             panel.contentView?.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()

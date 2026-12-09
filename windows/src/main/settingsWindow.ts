@@ -39,10 +39,10 @@ export class SettingsWindowController {
     }
 
     this.win = new BrowserWindow({
-      width: 820,
-      height: 620,
-      minWidth: 680,
-      minHeight: 500,
+      width: 860,
+      height: 720,
+      minWidth: 720,
+      minHeight: 580,
       title: 'Summon Settings',
       autoHideMenuBar: true,
       backgroundColor: '#17181C',

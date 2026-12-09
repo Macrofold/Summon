@@ -740,7 +740,7 @@ extension CanvasStore {
             profileSyncMeta[restoredProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(restoredProfile.id)
             deletedProfileIds.remove(restoredProfile.id)
-            enqueueWorkspaceUpsertIfSynced(restoredProfile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+            enqueueWorkspaceUpsertIfSynced(restoredProfile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings", "themeSettings"])
 
             for zone in bundle.zones {
                 zonesById[zone.id] = zone
@@ -848,7 +848,7 @@ extension CanvasStore {
             meta.syncEnabled = true
             profileSyncMeta[profileId] = meta
             dirtyProfileIds.insert(profileId)
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings", "themeSettings"])
             for zid in zoneIdsByProfile[profileId] ?? [] {
                 if let zone = zonesById[zid] {
                     var zMeta = zoneSyncMeta[zid] ?? SyncEntityMeta()
@@ -1324,7 +1324,7 @@ extension CanvasStore {
         creationCounterByProfile.removeAll(keepingCapacity: true)
         clearTransientStateForOverview()
 
-        let fresh = Profile(name: "Personal", creationOrder: 0)
+        let fresh = Profile(name: "Personal", creationOrder: 0, themeSettings: .defaultSettings())
         profiles = [fresh]
         zonesById = [:]
         cardsById = [:]
@@ -1349,7 +1349,7 @@ extension CanvasStore {
 
     public func enqueueFullLocalWorkspaceForInitialUpload() {
         for profile in profiles where isProfileSyncEnabled(profile.id) {
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings", "themeSettings"])
         }
         for zone in zonesById.values where isProfileSyncEnabled(zone.profileId) {
             enqueueZoneUpsertIfSynced(zone)
@@ -1574,8 +1574,14 @@ extension CanvasStore {
             } else {
                 var incomingProfile = wsDelta.profile
                 if let idx = profiles.firstIndex(where: { $0.id == pid }) {
+                    if incomingProfile.themeSettings == nil {
+                        incomingProfile.themeSettings = profiles[idx].themeSettings ?? ProfileThemeSettings(from: settings)
+                    }
                     profiles[idx] = incomingProfile
                 } else {
+                    if incomingProfile.themeSettings == nil {
+                        incomingProfile.themeSettings = .defaultSettings()
+                    }
                     // Disambiguate colliding workspace names cleanly during Scenario C merge.
                     let existingNamesLower = Set(profiles.map { $0.name.lowercased() })
                     if existingNamesLower.contains(incomingProfile.name.lowercased()) {
@@ -1695,8 +1701,22 @@ extension CanvasStore {
                 let removed = settings.customThemes.first(where: { $0.id == themeDelta.theme.id })
                 settings.customThemes.removeAll { $0.id == themeDelta.theme.id }
                 deletedCustomThemeIds.insert(themeDelta.theme.id)
+                let fallbackBaseId = ThemeCatalog.theme(id: removed?.baseThemeId).id
+                for idx in profiles.indices {
+                    let current = profiles[idx].themeSettings ?? ProfileThemeSettings(from: settings)
+                    if current.themeId == themeDelta.theme.id {
+                        profiles[idx].themeSettings = ProfileThemeSettings.forBuiltInTheme(
+                            id: fallbackBaseId,
+                            backdropBlurStyle: current.backdropBlurStyle,
+                            backdropBlurIntensity: current.backdropBlurIntensity,
+                            backdropTintLight: current.backdropTintLight,
+                            backdropTintDark: current.backdropTintDark
+                        )
+                        dirtyProfileIds.insert(profiles[idx].id)
+                    }
+                }
                 if settings.themeId == themeDelta.theme.id {
-                    settings.themeId = ThemeCatalog.theme(id: removed?.baseThemeId).id
+                    settings.themeId = fallbackBaseId
                     dirtyPortableSettingsFlag = true
                 }
                 didMutatePortable = true
@@ -1705,6 +1725,14 @@ extension CanvasStore {
                     settings.customThemes[idx] = themeDelta.theme
                 } else {
                     settings.customThemes.append(themeDelta.theme)
+                }
+                let refreshed = ProfileThemeSettings(from: themeDelta.theme)
+                for idx in profiles.indices {
+                    let current = profiles[idx].themeSettings ?? ProfileThemeSettings(from: settings)
+                    if current.themeId == themeDelta.theme.id && !current.hasUnsavedThemeEdits {
+                        profiles[idx].themeSettings = refreshed
+                        dirtyProfileIds.insert(profiles[idx].id)
+                    }
                 }
                 customThemeSyncMeta[themeDelta.theme.id] = SyncEntityMeta(syncEnabled: true, serverRev: themeDelta.serverRev)
                 dirtyCustomThemeIds.insert(themeDelta.theme.id)
@@ -1723,17 +1751,8 @@ extension CanvasStore {
                 }
             }
             if syncMetadata.syncActiveAppearance, let remoteSettings = pref.activeAppearance {
-                let currentThemes = settings.customThemes
-                let currentEditorFrame = settings.editorFrame
-                let currentRecents = settings.recentCardTypes
-                settings = remoteSettings.applying(to: settings)
-                settings.customThemes = currentThemes
-                if pref.ergonomics?.editorFrame == nil, let currentEditorFrame {
-                    settings.editorFrame = currentEditorFrame
-                }
-                if pref.ergonomics?.recentCardTypes == nil {
-                    settings.recentCardTypes = currentRecents
-                }
+                settings.appearancePreference = remoteSettings.appearancePreference
+                settings.readingTextScale = remoteSettings.readingTextScale
                 onAppearanceChanged?(settings.appearancePreference)
             }
             if !syncMetadata.shortcutLocalOverride, let remoteMacShortcut = pref.shortcutsByOS?.macos {

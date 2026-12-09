@@ -20,6 +20,7 @@ export function serializeWorkspaceWire(row: WorkspaceRow): Record<string, unknow
     masterListFrame: row.master_list_frame,
     masterListScrollOffset: row.master_list_scroll_offset,
     appBindings: row.app_bindings ?? [],
+    ...(row.theme_settings ? { themeSettings: row.theme_settings } : {}),
     serverRev: Number(row.server_rev),
     fieldTimestamps: timestamps,
     deletedAt: row.deleted_at ? toIsoWholeSecond(row.deleted_at) : null,

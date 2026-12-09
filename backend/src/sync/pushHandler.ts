@@ -362,6 +362,10 @@ async function applyWorkspaceMutation(
   const incomingAppBindings = Array.isArray(p.appBindings)
     ? (p.appBindings as Record<string, unknown>[])
     : existing?.app_bindings ?? [];
+  const incomingThemeSettings =
+    p.themeSettings && typeof p.themeSettings === 'object' && !Array.isArray(p.themeSettings)
+      ? (p.themeSettings as Record<string, unknown>)
+      : existing?.theme_settings ?? null;
   const incomingExtra =
     p.extraFields && typeof p.extraFields === 'object'
       ? (p.extraFields as Record<string, unknown>)
@@ -374,9 +378,16 @@ async function applyWorkspaceMutation(
       name: clientTsMs,
       creationOrder: clientTsMs,
       masterListFrame: clientTsMs,
-      appBindings: clientTsMs
+      appBindings: clientTsMs,
+      themeSettings: clientTsMs
     };
-    const revs: Record<string, number> = { name: 1, creationOrder: 1, masterListFrame: 1, appBindings: 1 };
+    const revs: Record<string, number> = {
+      name: 1,
+      creationOrder: 1,
+      masterListFrame: 1,
+      appBindings: 1,
+      themeSettings: 1
+    };
     const packedMeta = packFieldMetadata(timestamps, revs);
     const createdAtIso =
       typeof p.createdAt === 'string' ? p.createdAt : now.toISOString();
@@ -385,9 +396,9 @@ async function applyWorkspaceMutation(
       `/* query:workspaces.insert */
        INSERT INTO workspaces (
          id, owner_user_id, name, creation_order, master_list_frame, master_list_scroll_offset,
-         app_bindings, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         app_bindings, theme_settings, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, NULL, NULL, $10, $11)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, NULL, NULL, $11, $12)`,
       [
         workspaceId,
         ctx.userId,
@@ -396,6 +407,7 @@ async function applyWorkspaceMutation(
         incomingFrame,
         incomingScroll,
         JSON.stringify(incomingAppBindings),
+        incomingThemeSettings ? JSON.stringify(incomingThemeSettings) : null,
         incomingExtra,
         packedMeta,
         createdAtIso,
@@ -411,7 +423,10 @@ async function applyWorkspaceMutation(
   }
 
   const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
-  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['name', 'masterListFrame', 'appBindings'];
+  const changed =
+    mutation.changedFields.length > 0
+      ? mutation.changedFields
+      : ['name', 'masterListFrame', 'appBindings', 'themeSettings'];
 
   const outcome = mergeEntityFields({
     serverRecord: {
@@ -419,7 +434,8 @@ async function applyWorkspaceMutation(
       creation_order: existing.creation_order,
       master_list_frame: existing.master_list_frame,
       master_list_scroll_offset: existing.master_list_scroll_offset,
-      app_bindings: existing.app_bindings ?? []
+      app_bindings: existing.app_bindings ?? [],
+      theme_settings: existing.theme_settings ?? null
     },
     serverRev: Number(existing.server_rev),
     serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
@@ -433,7 +449,8 @@ async function applyWorkspaceMutation(
       creation_order: incomingOrder,
       master_list_frame: incomingFrame,
       master_list_scroll_offset: incomingScroll,
-      app_bindings: incomingAppBindings
+      app_bindings: incomingAppBindings,
+      theme_settings: incomingThemeSettings
     },
     fieldExtractors: {
       name: (w) => w.name,
@@ -442,7 +459,8 @@ async function applyWorkspaceMutation(
         frame: w.master_list_frame,
         scroll: w.master_list_scroll_offset
       }),
-      appBindings: (w) => w.app_bindings
+      appBindings: (w) => w.app_bindings,
+      themeSettings: (w) => w.theme_settings
     },
     fieldAppliers: {
       name: (target, src) => {
@@ -459,6 +477,9 @@ async function applyWorkspaceMutation(
       },
       appBindings: (target, src) => {
         if (src.app_bindings !== undefined) target.app_bindings = src.app_bindings;
+      },
+      themeSettings: (target, src) => {
+        if (src.theme_settings !== undefined) target.theme_settings = src.theme_settings;
       }
     }
   });
@@ -472,12 +493,13 @@ async function applyWorkspaceMutation(
          master_list_frame = $5,
          master_list_scroll_offset = $6,
          app_bindings = $7,
-         extra_fields = $8,
-         server_rev = $9,
-         field_timestamps = $10,
+         theme_settings = $8,
+         extra_fields = $9,
+         server_rev = $10,
+         field_timestamps = $11,
          deleted_at = NULL,
          deleted_by_device_id = NULL,
-         updated_at = $11
+         updated_at = $12
      WHERE id = $1 AND owner_user_id = $2`,
     [
       workspaceId,
@@ -487,6 +509,7 @@ async function applyWorkspaceMutation(
       outcome.mergedRecord.master_list_frame,
       outcome.mergedRecord.master_list_scroll_offset,
       JSON.stringify(outcome.mergedRecord.app_bindings),
+      outcome.mergedRecord.theme_settings ? JSON.stringify(outcome.mergedRecord.theme_settings) : null,
       incomingExtra,
       outcome.nextServerRev,
       packedMeta,

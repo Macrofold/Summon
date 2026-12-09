@@ -26,7 +26,7 @@ When Summon launches for the very first time on a fresh install (`0` user-create
 2. **Calm Floating Welcome Card (Centered, Dismissible Anytime):**
    - **Header:** `"Welcome to Summon"` + live shortcut reminder (`"Press ⌃Space anytime to summon or hide"` on macOS; `"Press Ctrl+Space…"` on Windows).
    - **Primary Choice — Pick a Starter Board (or Start Blank):**
-     - Displays visual preview tiles for **8 curated role Starter Boards** matching the marketing site gallery (see §3), each displaying its paired Lumen theme plus an optional **Apply board's paired theme** toggle, alongside a clean **`Start With Blank Canvas`** option.
+     - Displays visual preview tiles for **8 curated role Starter Boards** matching the marketing site gallery (see §3), each displaying its paired Lumen theme plus an optional **Apply board's paired theme to this profile** toggle (scoped strictly to the installed profile so existing profiles keep their themes), alongside a clean **`Start With Blank Canvas`** option.
      - Clicking any Starter Board imports it immediately into a named Profile (`< 150 ms`) and closes the welcome card so the user can immediately click a card, try a `@` reference, check a box, or test a variable!
    - **Quick Setup Footnote (Non-Blocking):**
      - On **macOS Direct**: subtle 1-line link to grant optional Auto-Paste Accessibility permission (never blocks first-run!).

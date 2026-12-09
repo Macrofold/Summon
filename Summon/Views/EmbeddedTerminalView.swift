@@ -435,11 +435,12 @@ struct ExpandedTerminalCardView: View {
                     Button {
                         store.openEditor(for: card.id, pushCurrentToBackStack: false)
                     } label: {
-                        Image(systemName: "pencil")
+                        Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(theme.textSecondary)
                             .frame(width: 24, height: 24)
                             .background(Circle().fill(theme.subtleFill))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .summonTooltip("Edit terminal settings")

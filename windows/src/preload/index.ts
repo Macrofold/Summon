@@ -50,6 +50,7 @@ const api: SummonPreloadAPI = {
     subscribe<{ peeking: boolean }>(IPC_CHANNELS.OVERLAY_PEEK_STATE_CHANGED, listener),
   onOverlayOpenCardEditor: (listener) => subscribe<string>(IPC_CHANNELS.OVERLAY_OPEN_CARD_EDITOR, listener),
   pinToggle: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.PIN_TOGGLE, cardId),
+  pinFocus: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.PIN_FOCUS, cardId),
   pinSetOpacity: (cardId, opacity) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_OPACITY, cardId, opacity),
   pinSetClickThrough: (cardId, enabled) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_CLICK_THROUGH, cardId, enabled),
   pinSetHideCapture: (cardId, hidden) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_HIDE_CAPTURE, cardId, hidden),

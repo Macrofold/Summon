@@ -144,6 +144,7 @@ struct SegmentPromptEditorView: View {
                 }
             }
         }
+        .zIndex(mentionSession.isOpen ? 50 : 0)
         .onDisappear {
             activeTextView?.closeMentionPicker()
         }
@@ -343,7 +344,7 @@ struct AITaskEditorSectionView: View {
                 mutatePayload { $0.promptSegments = nextSegments }
             }
 
-            DisclosureGroup("System / Role Instructions (Optional)") {
+            SummonCollapsibleSection("System / Role Instructions (Optional)") {
                 TextEditor(text: $systemText)
                     .font(.system(size: 12))
                     .frame(minHeight: 54, maxHeight: 100)
@@ -641,7 +642,7 @@ struct AIChatEditorSectionView: View {
                     mutatePayload { $0.initialPrompt = val }
                 }
 
-            DisclosureGroup("System / Role Instructions (Optional)") {
+            SummonCollapsibleSection("System / Role Instructions (Optional)") {
                 TextEditor(text: $systemText)
                     .font(.system(size: 12))
                     .frame(minHeight: 54, maxHeight: 100)

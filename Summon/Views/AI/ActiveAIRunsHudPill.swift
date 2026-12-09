@@ -50,11 +50,13 @@ struct ActiveAIRunsHudPill: View {
         if !items.isEmpty {
             let needsInputCount = items.filter { $0.state.status == .needsInput }.count
             let runningCount = items.filter { $0.state.status == .running }.count
+            let failedCount = items.filter { $0.state.hasUnreadResult && $0.state.status == .failed }.count
             let readyCount = items.filter { $0.state.hasUnreadResult && $0.state.status == .completed }.count
 
             let pillColor: Color = {
                 if needsInputCount > 0 { return .orange }
                 if runningCount > 0 { return theme.iconAccent }
+                if failedCount > 0 && readyCount == 0 { return .red }
                 return .green
             }()
 
@@ -64,6 +66,12 @@ struct ActiveAIRunsHudPill: View {
                 }
                 if runningCount > 0 {
                     return "\(runningCount) AI running"
+                }
+                if failedCount > 0 && readyCount == 0 {
+                    return "\(failedCount) AI failed"
+                }
+                if failedCount > 0 {
+                    return "\(readyCount) ready · \(failedCount) failed"
                 }
                 return "\(readyCount) AI ready"
             }()
@@ -90,7 +98,7 @@ struct ActiveAIRunsHudPill: View {
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 8.5)
-                .frame(height: 28)
+                .frame(height: 33)
                 .background(controlShape.fill(pillColor.opacity(theme.isDark ? 0.16 : 0.10)))
                 .overlay(controlShape.strokeBorder(pillColor.opacity(0.35), lineWidth: 1))
                 .contentShape(controlShape)

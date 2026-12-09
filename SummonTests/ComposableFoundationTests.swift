@@ -365,4 +365,85 @@ final class ComposableFoundationTests: XCTestCase {
         XCTAssertEqual(registry.aggregateBadgeState(for: [c1.id, c2.id], cardsById: cardsById, terminalManager: termMgr, browserManager: browserMgr), .running)
         XCTAssertEqual(registry.aggregateBadgeState(for: [c1.id, c2.id, c3.id], cardsById: cardsById, terminalManager: termMgr, browserManager: browserMgr), .needsInput)
     }
+
+    // MARK: - 5. Spatial Zone Frosted Blur Default, Unified Inspector & SQLite Round-Trip
+
+    @MainActor
+    func testSpatialZoneFrostedBlurDefaultUnifiedInspectorAndSQLitePersistence() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("summon-zone-editor-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        let zone = store.createSpatialZone(title: "Focus Cluster", tint: .blue, focusInlineRename: false)
+
+        // Default Spatial Zone surface style MUST be frosted blur even on Lumen's cleanFlat default theme
+        XCTAssertEqual(zone.surfaceStyle, SpatialZoneSurfaceStyle.frostedBlur)
+        XCTAssertEqual(zone.zoneDescription, "")
+        XCTAssertFalse(zone.hasCustomSurfaceColors)
+
+        // Opening the unified inspector targets `.zone(id)` without breaking `editingCardId` facade
+        store.openZoneEditor(for: zone.id)
+        XCTAssertEqual(store.editingTarget, .zone(zone.id))
+        XCTAssertEqual(store.editingZoneId, zone.id)
+        XCTAssertNil(store.editingCardId)
+        XCTAssertTrue(store.hasActiveEditor)
+        XCTAssertEqual(store.focusedSurface, .zoneEditor(zone.id))
+
+        // Mutate title, description, surface style, and custom Light/Dark colors via first-class Zone mutators
+        store.updateZoneTitle(zoneId: zone.id, rawInput: "Deep Work")
+        store.updateZoneDescription(zoneId: zone.id, description: "Daily sprint cards")
+        store.updateZoneSurfaceStyle(zoneId: zone.id, style: .cleanFlat)
+        store.setZoneBackgroundColor(zoneId: zone.id, hex: "#EEF2FF")
+        store.setZoneForegroundColor(zoneId: zone.id, hex: "#1E1B4B")
+        store.setZoneDarkBackgroundColor(zoneId: zone.id, hex: "#1E1B4B")
+        store.setZoneDarkForegroundColor(zoneId: zone.id, hex: "#EEF2FF")
+
+        let updated = try XCTUnwrap(store.zone(by: zone.id))
+        XCTAssertEqual(updated.title, "Deep Work")
+        XCTAssertEqual(updated.zoneDescription, "Daily sprint cards")
+        XCTAssertEqual(updated.surfaceStyle, SpatialZoneSurfaceStyle.cleanFlat)
+        XCTAssertTrue(updated.hasCustomSurfaceColors)
+        XCTAssertEqual(updated.backgroundColorHex, "#EEF2FF")
+        XCTAssertEqual(updated.foregroundColorHex, "#1E1B4B")
+        XCTAssertEqual(updated.darkBackgroundColorHex, "#1E1B4B")
+        XCTAssertEqual(updated.darkForegroundColorHex, "#EEF2FF")
+
+        // Escape dismisses the Zone inspector cleanly
+        XCTAssertTrue(store.handleEscapeKey())
+        XCTAssertNil(store.editingTarget)
+        XCTAssertFalse(store.hasActiveEditor)
+
+        // Flush to SQLite and verify cold-restart round-trip preserves all new Zone fields
+        XCTAssertTrue(store.flushPendingSave(checkpointForQuit: true))
+        let reloaded = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        let persisted = try XCTUnwrap(reloaded.zone(by: zone.id))
+        XCTAssertEqual(persisted.title, "Deep Work")
+        XCTAssertEqual(persisted.zoneDescription, "Daily sprint cards")
+        XCTAssertEqual(persisted.surfaceStyle, SpatialZoneSurfaceStyle.cleanFlat)
+        XCTAssertEqual(persisted.backgroundColorHex, "#EEF2FF")
+        XCTAssertEqual(persisted.foregroundColorHex, "#1E1B4B")
+        XCTAssertEqual(persisted.darkBackgroundColorHex, "#1E1B4B")
+        XCTAssertEqual(persisted.darkForegroundColorHex, "#EEF2FF")
+
+        // Legacy JSON zone without `surfaceStyle` or `zoneDescription` decodes with frosted blur default
+        let legacyJson = """
+        {
+          "id": "\(UUID().uuidString)",
+          "profileId": "\(zone.profileId.uuidString)",
+          "title": "Legacy Zone",
+          "tint": "neutral",
+          "expandedFrame": {"x": 10, "y": 10, "width": 300, "height": 200},
+          "collapsedFrame": {"x": 10, "y": 10, "width": 112, "height": 112},
+          "isMinimized": false,
+          "minimizedCardIds": [],
+          "zIndex": 0
+        }
+        """
+        let decodedLegacy = try JSONDecoder().decode(SpatialZone.self, from: Data(legacyJson.utf8))
+        XCTAssertEqual(decodedLegacy.surfaceStyle, SpatialZoneSurfaceStyle.frostedBlur)
+        XCTAssertEqual(decodedLegacy.zoneDescription, "")
+        XCTAssertFalse(decodedLegacy.hasCustomSurfaceColors)
+    }
 }

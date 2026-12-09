@@ -15,7 +15,6 @@ import {
   AIGitDiffSnapshot,
   AIWorkspaceDiscoveryResult,
 } from '../../../shared/ipcContract';
-import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
 import { resolveCard } from '../../../shared/referenceResolver';
 import { normalizeForStorage } from '../../../shared/terminalPathNormalizer';
 import {
@@ -30,6 +29,7 @@ import {
 } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip, PlatformBrandBadge } from '../../components/InstantTooltip';
+import { useFloatingWindowFrame } from '../../hooks/useFloatingWindowFrame';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
 import { AIComposerBar } from './AIComposerBar';
@@ -75,7 +75,6 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
     unmergedCount: number;
   } | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const windowElRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
 
   const unified = useMemo(() => unifiedAITaskPayload(card), [card]);
@@ -323,15 +322,6 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
     }
   };
 
-  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
-  const dragRef = useRef<{
-    startX: number;
-    startY: number;
-    ox: number;
-    oy: number;
-    latest: { x: number; y: number };
-  } | null>(null);
-
   const baseWidth = Math.min(Math.max(540, unified.expandedFrame?.width ?? 740), Math.max(540, usableSize.width - 24));
   const baseHeight = Math.min(Math.max(420, unified.expandedFrame?.height ?? 580), Math.max(420, usableSize.height - 24));
   const defaultX = Math.max(12, Math.round((usableSize.width - baseWidth) / 2));
@@ -339,7 +329,20 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const baseX = Math.min(Math.max(12, unified.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - baseWidth - 12));
   const baseY = Math.min(Math.max(12, unified.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - baseHeight - 12));
 
-  const activeFrame: StoredRect = liveFrame ?? { x: baseX, y: baseY, width: baseWidth, height: baseHeight };
+  const adaptedFrame: StoredRect = { x: baseX, y: baseY, width: baseWidth, height: baseHeight };
+  const handleCommitAIFrame = useCallback(
+    async (finalFrame: StoredRect) => {
+      await patchCardAIOptions({ expandedFrame: finalFrame });
+    },
+    [patchCardAIOptions]
+  );
+  const { panelRef: windowElRef, activeFrame, headerDragHandlers, onResizePreview, onResizeCommit } =
+    useFloatingWindowFrame({
+      adaptedFrame,
+      usableSize,
+      margin: 12,
+      onCommitFrame: handleCommitAIFrame,
+    });
 
   const saveOutputAsScratchpad = async (markdown: string) => {
     const trimmed = markdown.trim();
@@ -450,59 +453,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             userSelect: 'none',
             opacity: isFocusedSurface ? 1 : 0.72,
           }}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select')) return;
-            e.stopPropagation();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            dragRef.current = {
-              startX: e.clientX,
-              startY: e.clientY,
-              ox: activeFrame.x,
-              oy: activeFrame.y,
-              latest: { x: activeFrame.x, y: activeFrame.y },
-            };
-          }}
-          onPointerMove={(e) => {
-            const d = dragRef.current;
-            if (!d) return;
-            const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
-            const snapped = clampedSnappedOrigin(
-              { x: d.ox + (e.clientX - d.startX), y: d.oy + (e.clientY - d.startY) },
-              { width: activeFrame.width, height: activeFrame.height },
-              usableSize,
-              shouldSnap,
-              12
-            );
-            d.latest = { x: snapped.x, y: snapped.y };
-            useCanvasStore.getState().setActiveSnapGuide(shouldSnap ? { x: snapped.x, y: snapped.y } : null);
-            if (windowElRef.current) {
-              windowElRef.current.style.transform = `translate3d(${snapped.x}px, ${snapped.y}px, 0)`;
-            }
-          }}
-          onPointerUp={(e) => {
-            const d = dragRef.current;
-            if (!d) return;
-            dragRef.current = null;
-            useCanvasStore.getState().setActiveSnapGuide(null);
-            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-            const nextRect: StoredRect = {
-              x: d.latest.x,
-              y: d.latest.y,
-              width: activeFrame.width,
-              height: activeFrame.height,
-            };
-            setLiveFrame(nextRect);
-            void patchCardAIOptions({ expandedFrame: nextRect }).finally(() => setLiveFrame(null));
-          }}
-          onPointerCancel={(e) => {
-            if (!dragRef.current) return;
-            dragRef.current = null;
-            useCanvasStore.getState().setActiveSnapGuide(null);
-            if (windowElRef.current) {
-              windowElRef.current.style.transform = `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`;
-            }
-            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-          }}
+          {...headerDragHandlers}
         >
           <InstantTooltip label="Close window (Esc)">
             <button type="button" className="summon-icon-btn" onClick={onClose}>
@@ -631,7 +582,19 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             </div>
           )}
 
-          <button type="button" className="summon-icon-btn" title="Pin card" onClick={() => void window.summon.pinToggle(card.id)}>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title="Pin to desktop"
+            onClick={async () => {
+              const res = await window.summon.pinToggle(card.id);
+              if (res.ok && res.pinned) {
+                onClose();
+              } else if (!res.ok && res.error) {
+                showToast(res.error, 'error');
+              }
+            }}
+          >
             <IconGlyph lucideName="Pin" size={13} />
           </button>
 
@@ -864,21 +827,24 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                         borderRadius: 7,
                         border: '1px solid var(--border)',
                         background: 'var(--bg-panel)',
-                        padding: '6px 9px',
+                        overflow: 'hidden',
                       }}
                     >
                       <button
                         type="button"
                         style={{
+                          width: '100%',
                           background: 'transparent',
                           border: 'none',
-                          padding: 0,
+                          padding: '6px 9px',
                           fontSize: 11.5,
                           fontWeight: 600,
                           color: 'var(--text-secondary)',
                           display: 'flex',
                           alignItems: 'center',
                           gap: 6,
+                          textAlign: 'left',
+                          cursor: 'pointer',
                         }}
                         onClick={() => setExpandedThinkingIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
                       >
@@ -888,7 +854,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                       {thinkingOpen && (
                         <div
                           style={{
-                            marginTop: 6,
+                            padding: '0 9px 7px',
                             fontSize: 11.5,
                             lineHeight: 1.45,
                             whiteSpace: 'pre-wrap',
@@ -908,24 +874,26 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                         borderRadius: 7,
                         border: '1px solid var(--border)',
                         background: 'var(--bg-panel)',
-                        padding: '6px 9px',
+                        overflow: 'hidden',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 5,
                       }}
                     >
                       <button
                         type="button"
                         style={{
+                          width: '100%',
                           background: 'transparent',
                           border: 'none',
-                          padding: 0,
+                          padding: '6px 9px',
                           fontSize: 11.5,
                           fontWeight: 600,
                           color: 'var(--text-secondary)',
                           display: 'flex',
                           alignItems: 'center',
                           gap: 6,
+                          textAlign: 'left',
+                          cursor: 'pointer',
                         }}
                         onClick={() =>
                           setExpandedToolGroupIds((prev) => ({ ...prev, [msg.id]: !toolsExpanded }))
@@ -937,7 +905,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                         </span>
                       </button>
                       {toolsExpanded && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '0 9px 7px' }}>
                           {tools.map((t) => (
                             <div
                               key={t.id}
@@ -1122,11 +1090,8 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           frame={activeFrame}
           minSize={{ width: 540, height: 420 }}
           usableSize={usableSize}
-          onResizePreview={(next) => setLiveFrame(next)}
-          onResizeCommit={(final) => {
-            setLiveFrame(final);
-            void patchCardAIOptions({ expandedFrame: final }).finally(() => setLiveFrame(null));
-          }}
+          onResizePreview={onResizePreview}
+          onResizeCommit={onResizeCommit}
         />
       </div>
   );

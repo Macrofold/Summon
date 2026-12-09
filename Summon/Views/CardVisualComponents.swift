@@ -112,384 +112,6 @@ struct CardVisualBadgeView: View {
     }
 }
 
-/// Native macOS-style invisible 8-edge & corner window resize perimeter overlay backed by ONE lightweight
-/// AppKit `NSView` (8× fewer views & zero per-edge SwiftUI gestures compared to 8 separate strip overlays).
-/// Interior hits return `nil` from `hitTest` so card clicks, drag headers, buttons, and terminals stay untouched.
-struct EdgeResizeOverlay: NSViewRepresentable {
-    let onResizeChanged: (ResizeEdge, CGSize) -> Void
-    let onResizeEnded: (ResizeEdge) -> Void
-    /// Slim top rim (`4 pt` by default) keeps window top drag bars immediately grabbable right up near the top border.
-    var topEdgeThickness: CGFloat = 4
-    var edgeThickness: CGFloat = 6
-    var cornerSize: CGFloat = 10
-
-    func makeNSView(context: Context) -> UnifiedEdgeResizeNSView {
-        let view = UnifiedEdgeResizeNSView()
-        configure(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: UnifiedEdgeResizeNSView, context: Context) {
-        configure(nsView)
-    }
-
-    private func configure(_ view: UnifiedEdgeResizeNSView) {
-        view.onResizeChanged = onResizeChanged
-        view.onResizeEnded = onResizeEnded
-        let dimsChanged = view.topEdgeThickness != topEdgeThickness
-            || view.edgeThickness != edgeThickness
-            || view.cornerSize != cornerSize
-        if dimsChanged {
-            view.topEdgeThickness = topEdgeThickness
-            view.edgeThickness = edgeThickness
-            view.cornerSize = cornerSize
-            view.window?.invalidateCursorRects(for: view)
-        }
-    }
-
-    final class UnifiedEdgeResizeNSView: NSView {
-        var onResizeChanged: ((ResizeEdge, CGSize) -> Void)?
-        var onResizeEnded: ((ResizeEdge) -> Void)?
-        var topEdgeThickness: CGFloat = 4
-        var edgeThickness: CGFloat = 6
-        var cornerSize: CGFloat = 10
-
-        private var activeEdge: ResizeEdge?
-        private var dragStartScreen: NSPoint = .zero
-
-        override var isFlipped: Bool { true }
-
-        private func edgeAt(_ pt: NSPoint) -> ResizeEdge? {
-            let w = bounds.width
-            let h = bounds.height
-            guard w > 12, h > 12, bounds.contains(pt) else { return nil }
-            let c = min(cornerSize, min(w, h) * 0.35)
-            // Corners win at intersections
-            if pt.x <= c && pt.y <= c { return .topLeft }
-            if pt.x >= w - c && pt.y <= c { return .topRight }
-            if pt.x <= c && pt.y >= h - c { return .bottomLeft }
-            if pt.x >= w - c && pt.y >= h - c { return .bottomRight }
-            // Edges
-            if pt.y <= topEdgeThickness { return .top }
-            if pt.y >= h - edgeThickness { return .bottom }
-            if pt.x <= edgeThickness { return .left }
-            if pt.x >= w - edgeThickness { return .right }
-            return nil
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            let local = convert(point, from: superview)
-            return edgeAt(local) != nil ? self : nil
-        }
-
-        override func resetCursorRects() {
-            super.resetCursorRects()
-            let w = bounds.width
-            let h = bounds.height
-            guard w > 12, h > 12 else { return }
-            let c = min(cornerSize, min(w, h) * 0.35)
-            let hSpan = max(0, w - c * 2)
-            let vSpan = max(0, h - c * 2)
-
-            if hSpan > 0 {
-                addCursorRect(NSRect(x: c, y: 0, width: hSpan, height: topEdgeThickness), cursor: Self.cursor(for: .top))
-                addCursorRect(NSRect(x: c, y: max(0, h - edgeThickness), width: hSpan, height: edgeThickness), cursor: Self.cursor(for: .bottom))
-            }
-            if vSpan > 0 {
-                addCursorRect(NSRect(x: 0, y: c, width: edgeThickness, height: vSpan), cursor: Self.cursor(for: .left))
-                addCursorRect(NSRect(x: max(0, w - edgeThickness), y: c, width: edgeThickness, height: vSpan), cursor: Self.cursor(for: .right))
-            }
-            addCursorRect(NSRect(x: 0, y: 0, width: c, height: c), cursor: Self.cursor(for: .topLeft))
-            addCursorRect(NSRect(x: max(0, w - c), y: 0, width: c, height: c), cursor: Self.cursor(for: .topRight))
-            addCursorRect(NSRect(x: 0, y: max(0, h - c), width: c, height: c), cursor: Self.cursor(for: .bottomLeft))
-            addCursorRect(NSRect(x: max(0, w - c), y: max(0, h - c), width: c, height: c), cursor: Self.cursor(for: .bottomRight))
-        }
-
-        override func setFrameSize(_ newSize: NSSize) {
-            super.setFrameSize(newSize)
-            window?.invalidateCursorRects(for: self)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            let local = convert(event.locationInWindow, from: nil)
-            guard let edge = edgeAt(local) else {
-                super.mouseDown(with: event)
-                return
-            }
-            activeEdge = edge
-            dragStartScreen = NSEvent.mouseLocation
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let edge = activeEdge else { return }
-            let cur = NSEvent.mouseLocation
-            // AppKit screen Y grows upward; SwiftUI canvas Y grows downward.
-            let delta = CGSize(width: cur.x - dragStartScreen.x, height: dragStartScreen.y - cur.y)
-            onResizeChanged?(edge, delta)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            guard let edge = activeEdge else { return }
-            activeEdge = nil
-            onResizeEnded?(edge)
-        }
-
-        private static func cursor(for edge: ResizeEdge) -> NSCursor {
-            if #available(macOS 15.0, *) {
-                switch edge {
-                case .left:        return .frameResize(position: .left, directions: .all)
-                case .right:       return .frameResize(position: .right, directions: .all)
-                case .top:         return .frameResize(position: .top, directions: .all)
-                case .bottom:      return .frameResize(position: .bottom, directions: .all)
-                case .topLeft:     return .frameResize(position: .topLeft, directions: .all)
-                case .topRight:    return .frameResize(position: .topRight, directions: .all)
-                case .bottomLeft:  return .frameResize(position: .bottomLeft, directions: .all)
-                case .bottomRight: return .frameResize(position: .bottomRight, directions: .all)
-                }
-            } else {
-                switch edge {
-                case .left, .right:
-                    return .resizeLeftRight
-                case .top, .bottom:
-                    return .resizeUpDown
-                case .topLeft, .bottomRight, .topRight, .bottomLeft:
-                    return .crosshair
-                }
-            }
-        }
-    }
-}
-
-/// Hardware-120 Hz native AppKit drag-and-click surface for canvas cards.
-/// Tracks `NSEvent.mouseLocation` directly in screen space without SwiftUI `DragGesture` latency,
-/// cleanly distinguishes clicks (`< dragThreshold`) from drags, and leaves right-click context menus untouched.
-struct NativeCardDragHitView: NSViewRepresentable {
-    let activateOnClick: Bool
-    var hoverEdgeInset: CGFloat = 0
-    var onHoverInteriorChanged: ((Bool) -> Void)? = nil
-    let onDragStarted: () -> Void
-    let onDragChanged: (CGSize) -> Void
-    let onDragEnded: (Bool) -> Void
-    let onClick: () -> Void
-
-    func makeNSView(context: Context) -> CardDragHitNSView {
-        let view = CardDragHitNSView()
-        apply(to: view)
-        return view
-    }
-
-    func updateNSView(_ nsView: CardDragHitNSView, context: Context) {
-        apply(to: nsView)
-    }
-
-    private func apply(to view: CardDragHitNSView) {
-        view.activateOnClick = activateOnClick
-        view.hoverEdgeInset = hoverEdgeInset
-        view.onHoverInteriorChanged = onHoverInteriorChanged
-        view.onDragStarted = onDragStarted
-        view.onDragChanged = onDragChanged
-        view.onDragEnded = onDragEnded
-        view.onClick = onClick
-    }
-
-    final class CardDragHitNSView: NSView {
-        var activateOnClick: Bool = true
-        var hoverEdgeInset: CGFloat = 0
-        var onHoverInteriorChanged: ((Bool) -> Void)?
-        var onDragStarted: (() -> Void)?
-        var onDragChanged: ((CGSize) -> Void)?
-        var onDragEnded: ((Bool) -> Void)?
-        var onClick: (() -> Void)?
-
-        private var dragStartScreen: NSPoint = .zero
-        private var didDrag = false
-        private var isTracking = false
-        private var isHoveringInterior = false
-        private var trackingArea: NSTrackingArea?
-
-        override var isFlipped: Bool { true }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            super.viewWillMove(toWindow: newWindow)
-            if newWindow == nil, let existing = trackingArea {
-                removeTrackingArea(existing)
-                trackingArea = nil
-                isHoveringInterior = false
-            }
-        }
-
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            if let existing = trackingArea {
-                removeTrackingArea(existing)
-            }
-            let area = NSTrackingArea(
-                rect: bounds,
-                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            )
-            addTrackingArea(area)
-            trackingArea = area
-        }
-
-        private func isPointInInterior(_ pt: NSPoint) -> Bool {
-            guard bounds.contains(pt) else { return false }
-            guard hoverEdgeInset > 0 else { return true }
-            return pt.x >= hoverEdgeInset
-                && pt.x <= bounds.width - hoverEdgeInset
-                && pt.y >= 1
-                && pt.y <= bounds.height - hoverEdgeInset
-        }
-
-        private func updateInteriorHover(with event: NSEvent) {
-            guard onHoverInteriorChanged != nil else { return }
-            guard (window?.alphaValue ?? 0) > 0.01 else {
-                if isHoveringInterior {
-                    isHoveringInterior = false
-                    onHoverInteriorChanged?(false)
-                }
-                return
-            }
-            let local = convert(event.locationInWindow, from: nil)
-            let inside = isPointInInterior(local)
-            if inside != isHoveringInterior {
-                isHoveringInterior = inside
-                onHoverInteriorChanged?(inside)
-            }
-        }
-
-        override func mouseEntered(with event: NSEvent) {
-            updateInteriorHover(with: event)
-        }
-
-        override func mouseMoved(with event: NSEvent) {
-            updateInteriorHover(with: event)
-        }
-
-        override func mouseExited(with event: NSEvent) {
-            if isHoveringInterior {
-                isHoveringInterior = false
-                onHoverInteriorChanged?(false)
-            }
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            dragStartScreen = NSEvent.mouseLocation
-            didDrag = false
-            isTracking = true
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard isTracking else { return }
-            let cur = NSEvent.mouseLocation
-            // AppKit screen Y grows upward; SwiftUI canvas Y grows downward.
-            let delta = CGSize(width: cur.x - dragStartScreen.x, height: dragStartScreen.y - cur.y)
-            if !didDrag {
-                if hypot(delta.width, delta.height) < GeometryAdapter.dragThreshold {
-                    return
-                }
-                didDrag = true
-                if isHoveringInterior {
-                    isHoveringInterior = false
-                    onHoverInteriorChanged?(false)
-                }
-                onDragStarted?()
-            }
-            onDragChanged?(delta)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            guard isTracking else { return }
-            isTracking = false
-            if didDrag {
-                didDrag = false
-                onDragEnded?(true)
-            } else {
-                onClick?()
-            }
-        }
-    }
-}
-
-/// Native AppKit drag handle for the floating top Control Bar:
-/// - WindowServer-managed `.pointingHand` cursor rect (never flickers back to arrow inside NSPanel)
-/// - Pixel-1 zero-dead-zone screen-space tracking (no competing SwiftUI double-tap gesture delay)
-/// - Clean double-click callback to reset the Control Bar back to top center
-struct ControlBarDragHandleView: NSViewRepresentable {
-    let onDragStarted: () -> Void
-    let onDragChanged: (CGSize) -> Void
-    let onDragEnded: (Bool) -> Void
-    let onDoubleClick: () -> Void
-
-    func makeNSView(context: Context) -> DragHandleNSView {
-        let view = DragHandleNSView()
-        update(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: DragHandleNSView, context: Context) {
-        update(nsView)
-    }
-
-    private func update(_ view: DragHandleNSView) {
-        view.onDragStarted = onDragStarted
-        view.onDragChanged = onDragChanged
-        view.onDragEnded = onDragEnded
-        view.onDoubleClick = onDoubleClick
-    }
-
-    final class DragHandleNSView: NSView {
-        var onDragStarted: (() -> Void)?
-        var onDragChanged: ((CGSize) -> Void)?
-        var onDragEnded: ((Bool) -> Void)?
-        var onDoubleClick: (() -> Void)?
-
-        private var dragStartScreen: NSPoint = .zero
-        private var didDrag = false
-        private var isTracking = false
-
-        override func resetCursorRects() {
-            super.resetCursorRects()
-            addCursorRect(bounds, cursor: .pointingHand)
-        }
-
-        override func setFrameSize(_ newSize: NSSize) {
-            super.setFrameSize(newSize)
-            window?.invalidateCursorRects(for: self)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            dragStartScreen = NSEvent.mouseLocation
-            didDrag = false
-            isTracking = true
-            onDragStarted?()
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard isTracking else { return }
-            let cur = NSEvent.mouseLocation
-            let dx = cur.x - dragStartScreen.x
-            let dy = dragStartScreen.y - cur.y
-            if !didDrag && (abs(dx) >= 1 || abs(dy) >= 1) {
-                didDrag = true
-            }
-            onDragChanged?(CGSize(width: dx, height: dy))
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            guard isTracking else { return }
-            let moved = didDrag
-            isTracking = false
-            didDrag = false
-            onDragEnded?(moved)
-            if !moved && event.clickCount == 2 {
-                onDoubleClick?()
-            }
-        }
-    }
-}
-
 /// Resolved icon/badge accent and its WCAG-optimal contrasting ink (`#0E0F12` or `#FFFFFF`)
 /// so filled pills, Macro step badges, and checked Checklist boxes stay legible on every theme
 /// AND every custom card color preset.
@@ -675,7 +297,7 @@ struct ColorSwatchRowView: View {
             Text(label)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .leading)
+                .frame(width: 90, alignment: .leading)
 
             HStack(spacing: 4) {
                 ForEach(swatches, id: \.self) { hex in
@@ -943,30 +565,6 @@ struct ProviderBrandLabelView: View {
 
 // MARK: - Universal 120 Hz GPU Drag Offset Shell & Shared Card Chrome
 
-/// Isolated GPU-only drag coordinate box shared by Canvas Cards, Floating Windows, Spatial Zones,
-/// and the Top Control Bar so 120 Hz pointer movement ONLY updates the outer `.offset(x:y:)`
-/// without re-evaluating inner SwiftUI bodies or calling `updateNSView` on child AppKit views.
-@MainActor
-@Observable
-final class LivePositionDragState {
-    var liveOrigin: CGPoint? = nil
-    var isDragging: Bool = false
-}
-
-struct PositionOffsetShell<Content: View>: View {
-    let baseOrigin: CGPoint
-    var extraOffset: CGSize = .zero
-    let dragState: LivePositionDragState
-    var liveResizeOrigin: CGPoint? = nil
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        let base = liveResizeOrigin ?? dragState.liveOrigin ?? baseOrigin
-        content()
-            .offset(x: base.x + extraOffset.width, y: base.y + extraOffset.height)
-    }
-}
-
 /// Shared instant hover action pill (`Copy`, `Open`, `Run`, `Chat`, `Launch`) for compact/hero canvas & pinned cards.
 /// Anchors cleanly at bottom-center on full cards so the Lumen card preview stays sharp and legible,
 /// or centers compactly on small tiles.
@@ -1087,6 +685,27 @@ struct InlineEditableCardTitleView: View {
                 }
         } else {
             let showPen = isHoveringTitle || (trimmedTitle.isEmpty && isParentHeaderHovered)
+            let pencilButton = Button {
+                beginEditing()
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(foregroundColor.opacity(0.84))
+                    .frame(width: 18, height: 18)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .fill(foregroundColor.opacity(0.09))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .strokeBorder(foregroundColor.opacity(0.14), lineWidth: 0.75)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .highPriorityGesture(TapGesture().onEnded { beginEditing() })
+            .summonTooltip(trimmedTitle.isEmpty ? "Add title" : "Rename title")
+
             HStack(spacing: 4) {
                 if !trimmedTitle.isEmpty {
                     Text(trimmedTitle)
@@ -1103,29 +722,25 @@ struct InlineEditableCardTitleView: View {
                         .lineLimit(1)
                 }
 
-                if showPen {
-                    Button {
-                        beginEditing()
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(foregroundColor.opacity(0.84))
-                            .frame(width: 18, height: 18)
-                            .background(
-                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                    .fill(foregroundColor.opacity(0.09))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                    .strokeBorder(foregroundColor.opacity(0.14), lineWidth: 0.75)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .highPriorityGesture(TapGesture().onEnded { beginEditing() })
-                    .summonTooltip(trimmedTitle.isEmpty ? "Add title" : "Rename title")
+                // Keep a constant trailing slot for non-centered titles so hovering never shifts
+                // sibling badges (e.g., Spatial Zone `· N`) or re-wraps near-full 1-line titles.
+                if !trimmedTitle.isEmpty && alignment != .center {
+                    pencilButton
+                        .opacity(showPen ? 1 : 0)
+                        .allowsHitTesting(showPen)
+                } else if trimmedTitle.isEmpty && showPen {
+                    pencilButton
                 }
             }
+            .overlay(alignment: .trailing) {
+                if !trimmedTitle.isEmpty && alignment == .center {
+                    pencilButton
+                        .offset(x: 22)
+                        .opacity(showPen ? 1 : 0)
+                        .allowsHitTesting(showPen)
+                }
+            }
+            .frame(minHeight: 19)
             .padding(.horizontal, 2)
             .padding(.vertical, 1)
             .contentShape(Rectangle())
@@ -1191,7 +806,7 @@ private enum SnippetPreviewCache {
             switch seg {
             case .text(let s):
                 let collapsed = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !collapsed.isEmpty && charBudget < 260 {
+                if !collapsed.isEmpty && charBudget < 1200 {
                     textParts.append(collapsed)
                     charBudget += collapsed.count
                 }
@@ -1211,7 +826,7 @@ private enum SnippetPreviewCache {
                     if seenTokens.insert(refLabel).inserted {
                         tokens.insert(refLabel, at: 0)
                     }
-                    if charBudget < 260 {
+                    if charBudget < 1200 {
                         textParts.append(refLabel)
                         charBudget += refLabel.count
                     }
@@ -1251,6 +866,7 @@ struct CardHeaderOnlyContentView: View {
 
     @State private var isHoveringActionWell: Bool = false
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
         card.resolvedColors(for: theme)
@@ -1315,7 +931,7 @@ struct CardHeaderOnlyContentView: View {
     @ViewBuilder
     private func lumenCardFace(hasValidSymbol: Bool, resolvedImage: NSImage?) -> some View {
         let hPad = LumenTokens.spaceCard
-        let topClearance: CGFloat = 30
+        let topClearance: CGFloat = 34
         let titleSize: CGFloat = size.width >= 240 ? 15.5 : 14
         let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let editingNow = isEditingTitle?.wrappedValue ?? false
@@ -1377,7 +993,7 @@ struct CardHeaderOnlyContentView: View {
             }
 
             // Type-specific Lumen Preview Well (interactive click target for the card's primary action)
-            typeSpecificPreviewWell()
+            typeSpecificPreviewWell(hasTitleRow: showTitleRow)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.top, topClearance)
@@ -1387,6 +1003,19 @@ struct CardHeaderOnlyContentView: View {
         .clipped()
     }
 
+    /// Computes how many text lines fit cleanly inside a card's preview well without clipping a line in half.
+    private func dynamicWellLineLimit(
+        hasTitleRow: Bool,
+        extraOverhead: CGFloat,
+        fontSize: CGFloat,
+        minimum: Int = 1
+    ) -> Int {
+        let baseOverhead: CGFloat = 34 + LumenTokens.spaceCard + (hasTitleRow ? 29 : 0) + extraOverhead
+        let lineHeight = ceil(fontSize * 1.32)
+        let available = max(lineHeight * CGFloat(minimum), size.height - baseOverhead)
+        return max(minimum, Int(floor(available / lineHeight)))
+    }
+
     /// Wraps a card's interactive well (e.g., Snippet text box, Terminal box, Browser URL well) so ONLY clicking
     /// inside the well fires the card's primary action (while dragging >= 4 pt still drags the card smoothly, and
     /// clicking card edges/header never triggers an accidental copy/run). Hovering reveals a centered action badge.
@@ -1394,6 +1023,7 @@ struct CardHeaderOnlyContentView: View {
     private func interactiveActionWell<Content: View>(
         symbol: String,
         label: String,
+        iconOnly: Bool = false,
         cornerRadius: CGFloat = LumenTokens.radiusWell,
         actionOverride: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
@@ -1401,29 +1031,47 @@ struct CardHeaderOnlyContentView: View {
         let effectiveAction = actionOverride ?? onPrimaryAction
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let showHoverCenterBadge = isHoveringActionWell && effectiveAction != nil && !(isEditingTitle?.wrappedValue ?? false) && !isJustCopied
+        let hoverFade: Animation? = reduceMotion ? nil : .easeOut(duration: 0.14)
 
         ZStack {
             content()
-                .opacity(showHoverCenterBadge ? 0.55 : 1.0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .opacity(showHoverCenterBadge ? 0.50 : 1.0)
+                .animation(hoverFade, value: showHoverCenterBadge)
 
-            if showHoverCenterBadge {
-                HStack(spacing: 5) {
+            Group {
+                if iconOnly {
                     Image(systemName: symbol)
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(label)
-                        .font(LumenFontRegistry.uiFont(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(theme.accentText)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusControl + 2, style: .continuous)
+                                .fill(theme.accent)
+                                .shadow(color: Color.black.opacity(theme.isDark ? 0.36 : 0.16), radius: 8, y: 2)
+                        )
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(label)
+                            .font(LumenFontRegistry.uiFont(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(theme.accentText)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                            .fill(theme.accent)
+                            .shadow(color: Color.black.opacity(theme.isDark ? 0.36 : 0.16), radius: 8, y: 2)
+                    )
                 }
-                .foregroundStyle(theme.accentText)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5.5)
-                .background(
-                    RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-                        .fill(theme.accent)
-                        .shadow(color: Color.black.opacity(theme.isDark ? 0.36 : 0.16), radius: 8, y: 2)
-                )
-                .allowsHitTesting(false)
             }
+            .opacity(showHoverCenterBadge ? 1 : 0)
+            .scaleEffect(showHoverCenterBadge ? 1.0 : 0.94)
+            .animation(hoverFade, value: showHoverCenterBadge)
+            .allowsHitTesting(false)
 
             if let effectiveAction {
                 if let onDragStarted, let onDragChanged, let onDragEnded {
@@ -1447,6 +1095,7 @@ struct CardHeaderOnlyContentView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
         .overlay(
             shape
@@ -1454,6 +1103,7 @@ struct CardHeaderOnlyContentView: View {
                     showHoverCenterBadge ? iconAccent.opacity(0.55) : Color.clear,
                     lineWidth: 1.2
                 )
+                .animation(hoverFade, value: showHoverCenterBadge)
                 .allowsHitTesting(false)
         )
         .onHover { hovering in
@@ -1464,31 +1114,31 @@ struct CardHeaderOnlyContentView: View {
     }
 
     @ViewBuilder
-    private func typeSpecificPreviewWell() -> some View {
+    private func typeSpecificPreviewWell(hasTitleRow: Bool) -> some View {
         switch card.cardType {
         case .snippet:
-            snippetPreviewWell()
+            snippetPreviewWell(hasTitleRow: hasTitleRow)
         case .terminal:
             interactiveActionWell(
                 symbol: isRunning ? "terminal.fill" : "play.fill",
                 label: isRunning ? "Open" : "Run"
             ) {
-                terminalPreviewWell()
+                terminalPreviewWell(hasTitleRow: hasTitleRow)
             }
         case .browser:
             interactiveActionWell(symbol: "safari.fill", label: "Open") {
-                browserPreviewWell()
+                browserPreviewWell(hasTitleRow: hasTitleRow)
             }
         case .aiTask:
             interactiveActionWell(
                 symbol: isRunning ? "sparkles" : "play.fill",
                 label: isRunning ? "Open" : "Run"
             ) {
-                aiTaskPreviewWell()
+                aiTaskPreviewWell(hasTitleRow: hasTitleRow)
             }
         case .aiChat:
             interactiveActionWell(symbol: "bubble.left.and.text.bubble.right.fill", label: "Chat") {
-                aiChatPreviewWell()
+                aiChatPreviewWell(hasTitleRow: hasTitleRow)
             }
         case .launcher:
             let targetEmpty = (card.typePayload.launcherPayload?.target.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
@@ -1506,7 +1156,7 @@ struct CardHeaderOnlyContentView: View {
                 label: hasSteps ? "Run" : "Add Steps",
                 actionOverride: hasSteps ? onPrimaryAction : (onOpenEditor ?? onPrimaryAction)
             ) {
-                macroPreviewWell()
+                macroPreviewWell(hasTitleRow: hasTitleRow)
             }
         case .checklist, .scratchpad, .fileBoard:
             interactiveActionWell(
@@ -1514,18 +1164,28 @@ struct CardHeaderOnlyContentView: View {
                 label: "Open",
                 actionOverride: onOpenEditor ?? onPrimaryAction
             ) {
-                genericDescriptionWell()
+                genericDescriptionWell(hasTitleRow: hasTitleRow)
             }
         }
     }
 
     @ViewBuilder
-    private func snippetPreviewWell() -> some View {
+    private func snippetPreviewWell(hasTitleRow: Bool) -> some View {
         let preview = SnippetPreviewCache.summary(for: card, store: store)
+        let showTokens = !preview.tokens.isEmpty && size.height >= 122
+        let showPresets = !card.presets.isEmpty && size.height >= 156
+        let textLines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: 18 + (showTokens ? 24 : 0) + (showPresets ? 26 : 0),
+            fontSize: 11.5 * previewTextScale,
+            minimum: 2
+        )
+
         VStack(alignment: .leading, spacing: 6) {
             interactiveActionWell(
                 symbol: preview.excerpt.isEmpty ? "pencil" : "doc.on.doc",
                 label: preview.excerpt.isEmpty ? "Add Text" : "Copy",
+                iconOnly: !preview.excerpt.isEmpty,
                 actionOverride: preview.excerpt.isEmpty ? (onOpenEditor ?? onPrimaryAction) : onPrimaryAction
             ) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -1533,16 +1193,18 @@ struct CardHeaderOnlyContentView: View {
                         Text(preview.excerpt)
                             .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
                             .foregroundStyle(fgColor.opacity(0.84))
-                            .lineLimit(size.height >= 165 ? 3 : 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .lineLimit(textLines)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     } else {
                         Text("Click to add snippet text…")
                             .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
                             .foregroundStyle(fgColor.opacity(0.48))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
 
-                    if !preview.tokens.isEmpty && size.height >= 122 {
+                    if showTokens {
+                        Spacer(minLength: 2)
                         HStack(spacing: 4) {
                             ForEach(Array(preview.tokens.prefix(3).enumerated()), id: \.offset) { _, token in
                                 SummonDashedTokenPill(text: token, tint: iconAccent)
@@ -1558,7 +1220,7 @@ struct CardHeaderOnlyContentView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                         .fill(wellFill)
@@ -1568,8 +1230,9 @@ struct CardHeaderOnlyContentView: View {
                         .strokeBorder(wellBorder, lineWidth: 1)
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if !card.presets.isEmpty && size.height >= 156 {
+            if showPresets {
                 HStack(spacing: 4) {
                     ForEach(card.presets.prefix(3)) { preset in
                         Text(preset.name)
@@ -1588,24 +1251,33 @@ struct CardHeaderOnlyContentView: View {
                 .lineLimit(1)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
-    private func terminalPreviewWell() -> some View {
+    private func terminalPreviewWell(hasTitleRow: Bool) -> some View {
         let cmd = card.terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         let dir = card.terminalDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
+        let showDir = !dir.isEmpty && size.height >= 118
+        let cmdLines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: 18 + (showDir ? 18 : 0),
+            fontSize: 11.5,
+            minimum: 1
+        )
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 5) {
                 Text("$")
                     .font(LumenFontRegistry.monoFont(size: 11.5, weight: .semibold))
                     .foregroundStyle(LumenTokens.termRun)
                 Text(cmd.isEmpty ? "Open interactive shell" : cmd)
                     .font(LumenFontRegistry.monoFont(size: 11.5, weight: .medium))
                     .foregroundStyle(LumenTokens.termCmd)
-                    .lineLimit(size.height >= 132 ? 2 : 1)
+                    .lineLimit(cmdLines)
                     .truncationMode(.tail)
             }
-            if !dir.isEmpty && size.height >= 118 {
+            if showDir {
+                Spacer(minLength: 2)
                 Text(dir)
                     .font(LumenFontRegistry.monoFont(size: 9.5, weight: .regular))
                     .foregroundStyle(LumenTokens.termText.opacity(0.75))
@@ -1613,9 +1285,9 @@ struct CardHeaderOnlyContentView: View {
                     .truncationMode(.middle)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .fill(LumenTokens.termBg)
@@ -1627,8 +1299,14 @@ struct CardHeaderOnlyContentView: View {
     }
 
     @ViewBuilder
-    private func browserPreviewWell() -> some View {
+    private func browserPreviewWell(hasTitleRow: Bool) -> some View {
         let cleanURL = simplifiedURLDisplay(card.browserURL)
+        let descLines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: 50,
+            fontSize: 11,
+            minimum: 2
+        )
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "globe")
@@ -1652,7 +1330,8 @@ struct CardHeaderOnlyContentView: View {
                         Text(card.cardDescription)
                             .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
                             .foregroundStyle(fgColor.opacity(0.68))
-                            .lineLimit(2)
+                            .lineLimit(descLines)
+                            .truncationMode(.tail)
                     } else {
                         RoundedRectangle(cornerRadius: 2.5).fill(fgColor.opacity(0.10)).frame(width: 96, height: 6)
                         RoundedRectangle(cornerRadius: 2.5).fill(fgColor.opacity(0.06)).frame(maxWidth: .infinity, maxHeight: 6)
@@ -1671,6 +1350,7 @@ struct CardHeaderOnlyContentView: View {
                 )
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func resolvedAIModelChipLabel(modelId: String, providerId: String) -> String {
@@ -1682,10 +1362,16 @@ struct CardHeaderOnlyContentView: View {
     }
 
     @ViewBuilder
-    private func aiTaskPreviewWell() -> some View {
+    private func aiTaskPreviewWell(hasTitleRow: Bool) -> some View {
         let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
         let modelLabel = resolvedAIModelChipLabel(modelId: payload.modelId, providerId: payload.providerId)
         let promptPreview = previewText(from: payload.promptSegments)
+        let promptLines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: 44,
+            fontSize: 11.5 * previewTextScale,
+            minimum: 1
+        )
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
@@ -1711,12 +1397,13 @@ struct CardHeaderOnlyContentView: View {
             }
 
             Text(promptPreview.isEmpty ? "Run AI task…" : promptPreview)
-                .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
                 .foregroundStyle(fgColor.opacity(promptPreview.isEmpty ? 0.50 : 0.82))
-                .lineLimit(size.height >= 150 ? 2 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(promptLines)
+                .truncationMode(.tail)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                         .fill(wellFill)
@@ -1726,10 +1413,11 @@ struct CardHeaderOnlyContentView: View {
                         .strokeBorder(wellBorder, lineWidth: 1)
                 )
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
-    private func aiChatPreviewWell() -> some View {
+    private func aiChatPreviewWell(hasTitleRow: Bool) -> some View {
         let payload = card.typePayload.aiChatPayload ?? AIChatPayload()
         let runState = store.aiTaskManager.state(for: card.id)
         let modelLabel = resolvedAIModelChipLabel(modelId: payload.modelId, providerId: payload.providerId)
@@ -1737,6 +1425,12 @@ struct CardHeaderOnlyContentView: View {
             ?? payload.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let latestAI = runState.messages.last(where: { $0.role == "assistant" && !$0.markdown.isEmpty })?.markdown
             ?? runState.lastCompletedMarkdown
+        let replyLines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: latestUser.isEmpty ? 40 : 68,
+            fontSize: 11,
+            minimum: 1
+        )
 
         VStack(alignment: .leading, spacing: 5) {
             Text(modelLabel)
@@ -1769,10 +1463,11 @@ struct CardHeaderOnlyContentView: View {
                     Text(latestAI.isEmpty ? "Ask a question…" : latestAI)
                         .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
                         .foregroundStyle(fgColor.opacity(latestAI.isEmpty ? 0.55 : 0.84))
-                        .lineLimit(size.height >= 155 ? 2 : 1)
+                        .lineLimit(replyLines)
+                        .truncationMode(.tail)
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(wellFill)
@@ -1783,7 +1478,9 @@ struct CardHeaderOnlyContentView: View {
                         )
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -1816,6 +1513,7 @@ struct CardHeaderOnlyContentView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .fill(wellFill)
@@ -1827,9 +1525,10 @@ struct CardHeaderOnlyContentView: View {
     }
 
     @ViewBuilder
-    private func macroPreviewWell() -> some View {
+    private func macroPreviewWell(hasTitleRow: Bool) -> some View {
         let steps = card.typePayload.macroPayload?.steps ?? []
-        let maxVisible = size.height >= 165 ? 3 : 2
+        let overhead: CGFloat = 34 + LumenTokens.spaceCard + (hasTitleRow ? 34 : 0) + 20
+        let maxVisible = max(2, Int(floor(max(42, size.height - overhead) / 21)))
 
         VStack(alignment: .leading, spacing: 5) {
             if steps.isEmpty {
@@ -1860,9 +1559,9 @@ struct CardHeaderOnlyContentView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .fill(wellFill)
@@ -1874,14 +1573,21 @@ struct CardHeaderOnlyContentView: View {
     }
 
     @ViewBuilder
-    private func genericDescriptionWell() -> some View {
+    private func genericDescriptionWell(hasTitleRow: Bool) -> some View {
+        let lines = dynamicWellLineLimit(
+            hasTitleRow: hasTitleRow,
+            extraOverhead: 18,
+            fontSize: 11.5,
+            minimum: 2
+        )
         Text(card.hasDescription ? card.cardDescription : "Open \(card.cardType.displayName.lowercased())…")
             .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
             .foregroundStyle(fgColor.opacity(card.hasDescription ? 0.72 : 0.48))
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .lineLimit(lines)
+            .truncationMode(.tail)
             .padding(.horizontal, 9)
             .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                     .fill(wellFill)
@@ -1897,7 +1603,7 @@ struct CardHeaderOnlyContentView: View {
     private func previewText(from segments: [ContentSegment]) -> String {
         var out: [String] = []
         var budget = 0
-        for seg in segments where budget < 220 {
+        for seg in segments where budget < 1000 {
             switch seg {
             case .text(let s):
                 let clean = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2075,221 +1781,5 @@ struct CardHeaderOnlyContentView: View {
             .lineLimit(innerH < 44 ? 1 : (emphasized ? 3 : 2))
             .truncationMode(.tail)
             .minimumScaleFactor(0.85)
-    }
-}
-
-// MARK: - Unified Floating Overlay Window Container (Consistent 120 Hz GPU Drag, 8-Edge Resize, Focus & Shift-Snap)
-
-/// Single reusable window management wrapper shared by Card Editor, Expanded Browser,
-/// Expanded Terminal, and AI Task/Chat Result windows so EVERY floating window in Summon
-/// shares identical 120 Hz GPU-isolated dragging, 8-edge universal 16-pt grid snapping, click-to-focus, and surface styling.
-struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
-    let store: CanvasStore
-    let surface: OverlayFocusedSurface
-    let layerPriority: Int
-    var subOrder: Int = 0
-    let baseFrame: CGRect
-    let minSize: CGSize
-    var cornerRadius: CGFloat? = nil
-    var elevation: CGFloat = 24
-    var margin: CGFloat = GeometryAdapter.screenMargin
-    let onCommitFrame: (CGRect) -> Void
-    @ViewBuilder let header: () -> Header
-    @ViewBuilder let content: () -> BodyContent
-
-    @State private var dragState = LivePositionDragState()
-    @State private var dragStartOrigin: CGPoint?
-    @State private var rawDragOrigin: CGPoint?
-
-    @State private var isResizing = false
-    @State private var resizeStartFrame: CGRect?
-    @State private var activeResizeEdge: ResizeEdge?
-    @State private var lastResizeDelta: CGSize = .zero
-    @State private var liveFrame: CGRect?
-
-    @Environment(\.resolvedTheme) private var theme
-
-    private var activeSize: CGSize {
-        liveFrame?.size ?? baseFrame.size
-    }
-
-    var body: some View {
-        let size = activeSize
-        let isFocused = (store.focusedSurface == surface)
-        let usesFrosted = theme.effectiveMaterialStyle.usesFrostedBackdrop
-        let headerFillOpacity: Double = isFocused
-            ? (usesFrosted ? 0.70 : 1.0)
-            : (usesFrosted ? 0.28 : 0.84)
-        let currentBaseFrame = CGRect(origin: liveFrame?.origin ?? baseFrame.origin, size: size)
-
-        PositionOffsetShell(
-            baseOrigin: baseFrame.origin,
-            dragState: dragState,
-            liveResizeOrigin: liveFrame?.origin
-        ) {
-            ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    // Full top-bar draggable header styled with native macOS active vs. inactive titlebar depth:
-                    // focused windows render bright, vivid controls; unfocused windows gently dim & desaturate the top bar.
-                    header()
-                        .opacity(isFocused ? 1.0 : 0.58)
-                        .saturation(isFocused ? 1.0 : 0.35)
-                        .frame(maxWidth: .infinity)
-                        .background(theme.panelHeader.opacity(headerFillOpacity))
-                        .contentShape(Rectangle())
-                        .gesture(windowDragGesture(startFrame: currentBaseFrame))
-
-                    content()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(width: size.width, height: size.height)
-                .contentPanelSurface(
-                    cornerRadius: cornerRadius ?? max(8, theme.traits.panelCornerRadius),
-                    elevation: elevation,
-                    isFocused: isFocused
-                )
-
-                // Consistent 8-edge resize perimeter with slim 4 pt top rim so top bar dragging always feels natural
-                EdgeResizeOverlay(
-                    onResizeChanged: { edge, delta in
-                        if !isResizing {
-                            isResizing = true
-                            resizeStartFrame = currentBaseFrame
-                            activeResizeEdge = edge
-                            store.activeShiftDragHandler = { shiftHeld in
-                                if isResizing, let activeEdge = activeResizeEdge {
-                                    applyResize(edge: activeEdge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-                                }
-                            }
-                        }
-                        lastResizeDelta = delta
-                        applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                    },
-                    onResizeEnded: { _ in
-                        if let finalFrame = liveFrame {
-                            onCommitFrame(finalFrame)
-                        }
-                        isResizing = false
-                        resizeStartFrame = nil
-                        activeResizeEdge = nil
-                        liveFrame = nil
-                        store.activeShiftDragHandler = nil
-                        store.activeSnapPoint = nil
-                        if store.isShiftSnappingActive {
-                            store.isShiftSnappingActive = false
-                        }
-                    }
-                )
-            }
-            .frame(width: size.width, height: size.height)
-            .trackOverlayFocusSurface(surface, layerPriority: layerPriority, subOrder: subOrder)
-            .onChange(of: store.isOverlayVisible) { _, visible in
-                if !visible && (dragState.isDragging || isResizing) {
-                    dragState.isDragging = false
-                    dragState.liveOrigin = nil
-                    dragStartOrigin = nil
-                    rawDragOrigin = nil
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeShiftDragHandler = nil
-                    store.activeSnapPoint = nil
-                    if store.isShiftSnappingActive {
-                        store.isShiftSnappingActive = false
-                    }
-                }
-            }
-        }
-    }
-
-    private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
-        guard let start = resizeStartFrame else { return }
-        let shouldSnap = !shiftHeld
-        if store.isShiftSnappingActive != shouldSnap {
-            store.isShiftSnappingActive = shouldSnap
-        }
-        let clampedMin = CGSize(
-            width: min(minSize.width, max(200, store.usableCanvasSize.width - margin * 2)),
-            height: min(minSize.height, max(160, store.usableCanvasSize.height - margin * 2))
-        )
-        let resized = GeometryAdapter.resizedRect(
-            from: start,
-            edge: edge,
-            delta: delta,
-            minSize: clampedMin,
-            usableSize: store.usableCanvasSize,
-            margin: margin,
-            snapToGrid: shouldSnap
-        )
-        liveFrame = resized
-        store.activeSnapPoint = shouldSnap ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
-    }
-
-    private func windowDragGesture(startFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
-            .onChanged { value in
-                if !dragState.isDragging {
-                    dragState.isDragging = true
-                    dragStartOrigin = startFrame.origin
-                    let winSize = startFrame.size
-                    store.activeShiftDragHandler = { shiftHeld in
-                        guard dragState.isDragging, let raw = rawDragOrigin else { return }
-                        let nextSnapEnabled = !shiftHeld
-                        if store.isShiftSnappingActive != nextSnapEnabled {
-                            store.isShiftSnappingActive = nextSnapEnabled
-                        }
-                        let snapped = GeometryAdapter.clampedSnappedOrigin(
-                            raw,
-                            size: winSize,
-                            usableSize: store.usableCanvasSize,
-                            snapToGrid: nextSnapEnabled,
-                            margin: margin
-                        )
-                        dragState.liveOrigin = snapped
-                        let nextSnap: CGPoint? = nextSnapEnabled ? snapped : nil
-                        if store.activeSnapPoint != nextSnap {
-                            store.activeSnapPoint = nextSnap
-                        }
-                    }
-                }
-                if let start = dragStartOrigin {
-                    let raw = CGPoint(
-                        x: start.x + value.translation.width,
-                        y: start.y + value.translation.height
-                    )
-                    rawDragOrigin = raw
-                    let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
-                    if store.isShiftSnappingActive != shouldSnap {
-                        store.isShiftSnappingActive = shouldSnap
-                    }
-                    let positioned = GeometryAdapter.clampedSnappedOrigin(
-                        raw,
-                        size: startFrame.size,
-                        usableSize: store.usableCanvasSize,
-                        snapToGrid: shouldSnap,
-                        margin: margin
-                    )
-                    dragState.liveOrigin = positioned
-                    let nextSnap: CGPoint? = shouldSnap ? positioned : nil
-                    if store.activeSnapPoint != nextSnap {
-                        store.activeSnapPoint = nextSnap
-                    }
-                }
-            }
-            .onEnded { _ in
-                if let finalOrigin = dragState.liveOrigin {
-                    onCommitFrame(CGRect(origin: finalOrigin, size: startFrame.size))
-                }
-                dragState.isDragging = false
-                dragState.liveOrigin = nil
-                dragStartOrigin = nil
-                rawDragOrigin = nil
-                store.activeShiftDragHandler = nil
-                store.activeSnapPoint = nil
-                if store.isShiftSnappingActive {
-                    store.isShiftSnappingActive = false
-                }
-            }
     }
 }

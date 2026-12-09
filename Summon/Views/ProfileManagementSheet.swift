@@ -227,7 +227,8 @@ struct ManageProfilesModalView: View {
             }
         }
         .padding(18)
-        .frame(width: 460)
+        .frame(width: 520)
+        .frame(minHeight: exportingProfile != nil ? 430 : nil)
         .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22, isFocused: true)
         .overlay {
             if let profile = exportingProfile {
@@ -290,6 +291,10 @@ struct ManageProfilesModalView: View {
                         )
                         .focused($focusedInput, equals: .rename(profile.id))
                         .onSubmit { commitRename(profileId: profile.id) }
+                        .onExitCommand {
+                            renamingProfileId = nil
+                            renameError = nil
+                        }
                     Button("Save") {
                         commitRename(profileId: profile.id)
                     }
@@ -314,11 +319,12 @@ struct ManageProfilesModalView: View {
                             Text("\(count) \(count == 1 ? "card" : "cards")")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-
-                    Spacer()
 
                     Button {
                         let nextSync = !store.isProfileSyncEnabled(profile.id)
@@ -410,12 +416,20 @@ struct ManageProfilesModalView: View {
                     .summonTooltip("Export profile", subtitle: "Save \(profile.name) as a portable .summon.json file")
                     .accessibilityLabel("Export profile \(profile.name)")
 
-                    Button("Rename") {
+                    Button {
                         renamingProfileId = profile.id
                         renameText = profile.name
                         renameError = nil
+                        DispatchQueue.main.async {
+                            focusedInput = .rename(profile.id)
+                        }
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12))
                     }
                     .controlSize(.small)
+                    .summonTooltip("Rename profile", subtitle: "Change the name of \(profile.name)")
+                    .accessibilityLabel("Rename profile \(profile.name)")
 
                     Button(role: .destructive) {
                         pendingDeleteProfile = profile

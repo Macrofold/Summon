@@ -382,4 +382,24 @@ final class StoreIntegrationTests: XCTestCase {
             hasExplicitWindowFeatures: false
         ))
     }
+
+    // Closing and reopening Summon must strictly hide/show without closing open Card Editors or modals.
+    func testHideAndReopenOverlayPreservesOpenEditorAndModals() {
+        let card = store.createCard(openInEditor: true)
+        store.isThemePickerOpen = true
+        store.activeDescriptionCardId = card.id
+        store.isShiftSnappingActive = true
+
+        store.endOverlayInvocation()
+        XCTAssertFalse(store.isOverlayVisible)
+        XCTAssertEqual(store.editingCardId, card.id)
+        XCTAssertTrue(store.isThemePickerOpen)
+        XCTAssertNil(store.activeDescriptionCardId)
+        XCTAssertFalse(store.isShiftSnappingActive)
+
+        store.beginOverlayInvocation(usableSize: CGSize(width: 1440, height: 900))
+        XCTAssertTrue(store.isOverlayVisible)
+        XCTAssertEqual(store.editingCardId, card.id)
+        XCTAssertTrue(store.isThemePickerOpen)
+    }
 }

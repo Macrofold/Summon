@@ -1044,7 +1044,7 @@ extension CanvasStore {
         ))
     }
 
-    internal func enqueueZoneUpsertIfSynced(_ zone: SpatialZone, changedFields: [String] = ["title", "tint", "frame", "minimized"]) {
+    internal func enqueueZoneUpsertIfSynced(_ zone: SpatialZone, changedFields: [String] = ["title", "zoneDescription", "tint", "appearance", "frame", "minimized"]) {
         guard canRunCloudSync && isProfileSyncEnabled(zone.profileId) else { return }
         guard let payload = encodeJSONString(zone) else { return }
         pendingOutboxRecords.append(SyncOutboxRecord(
@@ -1618,6 +1618,7 @@ extension CanvasStore {
                         zoneSyncMeta.removeValue(forKey: zid)
                         dirtyZoneIds.remove(zid)
                         deletedZoneIds.insert(zid)
+                        if editingZoneId == zid { editingZoneId = nil }
                         return zonesById.removeValue(forKey: zid)
                     }
                     let removedCards = (cardIdsByProfile.removeValue(forKey: pid) ?? []).compactMap { cardsById.removeValue(forKey: $0) }
@@ -1684,6 +1685,7 @@ extension CanvasStore {
                     zoneSyncMeta.removeValue(forKey: zone.id)
                     dirtyZoneIds.remove(zone.id)
                     deletedZoneIds.insert(zone.id)
+                    if editingZoneId == zone.id { editingZoneId = nil }
                     didMutatePortable = true
                 }
                 continue

@@ -1,6 +1,6 @@
 // Dedicated Settings BrowserWindow subscribing to Main WorkspaceController deltas.
 
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, nativeTheme } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
 import { readNativeWindowHandle } from './win32Native';
 
@@ -15,6 +15,7 @@ export class SettingsWindowController {
   private readonly opts: SettingsWindowOptions;
   private win: BrowserWindow | null = null;
   private reportedVisible = false;
+  private aboveOverlay = false;
   private pendingInitialTab: string | null = null;
 
   constructor(opts: SettingsWindowOptions) {
@@ -27,6 +28,23 @@ export class SettingsWindowController {
     this.opts.onVisibilityChanged?.(next);
   }
 
+  /**
+   * Keeps Settings floating above both the `'screen-saver'` Overlay (0) and Pinned Cards (1)
+   * whenever the overlay is open, then returns to a normal non-topmost desktop window once Summon hides.
+   */
+  public setAboveOverlay(above: boolean): void {
+    this.aboveOverlay = above;
+    if (!this.win || this.win.isDestroyed()) return;
+    if (above) {
+      this.win.setAlwaysOnTop(true, 'screen-saver', 2);
+      if (this.win.isVisible()) {
+        this.win.moveTop();
+      }
+    } else {
+      this.win.setAlwaysOnTop(false);
+    }
+  }
+
   public open(initialTab?: string): BrowserWindow {
     if (initialTab) {
       this.pendingInitialTab = initialTab;
@@ -34,6 +52,11 @@ export class SettingsWindowController {
     if (this.win && !this.win.isDestroyed()) {
       // Arm auxiliary modal guard BEFORE showing so Windows WM_KILLFOCUS on Overlay never dismisses the overlay
       this.setReportedVisible(true);
+      if (this.aboveOverlay) {
+        this.win.setAlwaysOnTop(true, 'screen-saver', 2);
+      } else {
+        this.win.setAlwaysOnTop(false);
+      }
       this.win.show();
       this.win.focus();
       if (initialTab) {
@@ -49,7 +72,7 @@ export class SettingsWindowController {
       minHeight: 580,
       title: 'Summon Settings',
       autoHideMenuBar: true,
-      backgroundColor: '#17181C',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#17181C' : '#F4F3EF',
       show: false,
       webPreferences: {
         preload: this.opts.preloadPath,
@@ -58,9 +81,15 @@ export class SettingsWindowController {
         sandbox: true,
       },
     });
+    if (this.aboveOverlay) {
+      this.win.setAlwaysOnTop(true, 'screen-saver', 2);
+    }
 
     this.win.once('ready-to-show', () => {
       this.setReportedVisible(true);
+      if (this.win && !this.win.isDestroyed() && this.aboveOverlay) {
+        this.win.setAlwaysOnTop(true, 'screen-saver', 2);
+      }
       this.win?.show();
       this.win?.focus();
       const targetTab = this.pendingInitialTab;

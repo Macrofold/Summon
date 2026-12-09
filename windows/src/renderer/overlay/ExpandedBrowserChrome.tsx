@@ -134,7 +134,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const moveHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+    const shouldSnap = Boolean(useCanvasStore.getState().shiftHeld || e.shiftKey);
     const clamped = clampedSnappedOrigin(
       {
         x: drag.originX + (e.clientX - drag.startX),

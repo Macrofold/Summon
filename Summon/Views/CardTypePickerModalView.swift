@@ -49,22 +49,6 @@ public enum CardPickerOption: Hashable, Identifiable {
     }
 }
 
-private struct CardPickerOptionFramePreferenceKey: PreferenceKey {
-    static var defaultValue: [CardPickerOption: CGRect] { [:] }
-
-    static func reduce(value: inout [CardPickerOption: CGRect], nextValue: () -> [CardPickerOption: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
-private struct CardPickerHoverBubbleSizeKey: PreferenceKey {
-    static var defaultValue: CGSize { CGSize(width: 268, height: 84) }
-
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
-        value = nextValue()
-    }
-}
-
 /// Pure deterministic card-type ordering helper for the New Card modal.
 /// Card types NEVER shift position based on recency — preserving spatial muscle memory.
 /// Recently created types instead receive a subtle in-place `"Recent"` pill.
@@ -131,16 +115,12 @@ struct CardTypePickerModalView: View {
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
     @State private var hoveredOption: CardPickerOption?
-    @State private var tileFrames: [CardPickerOption: CGRect] = [:]
-    @State private var modalSize: CGSize = CGSize(width: 548, height: 460)
-    @State private var hoverBubbleSize: CGSize = CGSize(width: 268, height: 84)
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.resolvedTheme) private var theme
 
     private let columnsPerRow: Int = 3
     private let gridColumns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
-    private let pickerCoordinateSpace = "cardTypePickerModalSpace"
 
     private var visualSections: [(id: String, title: String?, options: [CardPickerOption])] {
         CardTypePickerCatalog.optionSections(matching: query)
@@ -258,14 +238,6 @@ struct CardTypePickerModalView: View {
                                             isHovered: hoveredOption == option,
                                             isRecent: isRecent
                                         )
-                                        .background(
-                                            GeometryReader { geo in
-                                                Color.clear.preference(
-                                                    key: CardPickerOptionFramePreferenceKey.self,
-                                                    value: [option: geo.frame(in: .named(pickerCoordinateSpace))]
-                                                )
-                                            }
-                                        )
                                         .onHover { hovering in
                                             if hovering {
                                                 hoveredOption = option
@@ -284,6 +256,10 @@ struct CardTypePickerModalView: View {
                 }
                 .frame(maxHeight: maxScrollHeight)
                 .padding(.horizontal, -4)
+            }
+
+            if let detailOption = hoveredOption ?? (items.indices.contains(selectedIndex) ? items[selectedIndex] : nil) {
+                optionDetailStrip(for: detailOption)
             }
 
             HStack(spacing: 10) {
@@ -308,35 +284,12 @@ struct CardTypePickerModalView: View {
                 }
 
                 Spacer()
-
-                Text("Hover any option for details")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.textTertiary)
             }
         }
         .padding(18)
         .frame(width: modalWidth)
         .fixedSize(horizontal: false, vertical: true)
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { modalSize = geo.size }
-                    .onChange(of: geo.size) { _, newSize in modalSize = newSize }
-            }
-        )
         .contentPanelSurface(cornerRadius: max(16, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
-        .overlay(alignment: .topLeading) {
-            if let hoveredOption, let tileRect = tileFrames[hoveredOption] {
-                instantHoverCard(for: hoveredOption, tileRect: tileRect)
-            }
-        }
-        .coordinateSpace(name: pickerCoordinateSpace)
-        .onPreferenceChange(CardPickerOptionFramePreferenceKey.self) { frames in
-            tileFrames = frames
-        }
-        .onPreferenceChange(CardPickerHoverBubbleSizeKey.self) { size in
-            hoverBubbleSize = size
-        }
         .onAppear {
             selectedIndex = 0
             hoveredOption = nil
@@ -496,103 +449,56 @@ struct CardTypePickerModalView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    // MARK: - Instant (0 ms) Custom UI Hover Card
+    // MARK: - Calm Fixed-Height Option Detail Strip (Hover & Keyboard)
 
     @ViewBuilder
-    private func instantHoverCard(for option: CardPickerOption, tileRect: CGRect) -> some View {
-        let bubbleWidth: CGFloat = min(272, max(220, modalSize.width - 24))
-        let caretWidth: CGFloat = 12
-        let caretHeight: CGFloat = 6
-        let gap: CGFloat = 6
-
-        let estimatedHeight = max(72, hoverBubbleSize.height)
-        let placeBelow = (tileRect.minY - estimatedHeight - gap) < -24
-        let rawX = tileRect.midX - bubbleWidth / 2
-        let clampedX = max(12, min(modalSize.width - bubbleWidth - 12, rawX))
-        let caretCenterX = max(18, min(bubbleWidth - 18, tileRect.midX - clampedX))
-        let yPos = placeBelow
-            ? (tileRect.maxY + gap)
-            : (tileRect.minY - estimatedHeight - gap)
-
-        VStack(alignment: .leading, spacing: 0) {
-            if placeBelow {
-                SummonTooltipCaretShape(pointsDown: false)
-                    .fill(theme.panelSurface)
-                    .overlay(
-                        SummonTooltipCaretShape(pointsDown: false)
-                            .stroke(theme.accent.opacity(0.42), lineWidth: 1)
-                    )
-                    .frame(width: caretWidth, height: caretHeight)
-                    .offset(x: caretCenterX - caretWidth / 2, y: 1)
-                    .zIndex(1)
+    private func optionDetailStrip(for option: CardPickerOption) -> some View {
+        let corner = max(9, theme.traits.controlCornerRadius)
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(theme.accent.opacity(0.14))
+                    .frame(width: 26, height: 26)
+                Image(systemName: option.iconName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.accent)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(theme.accent.opacity(0.16))
-                            .frame(width: 22, height: 22)
-                        Image(systemName: option.iconName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(theme.accent)
-                    }
-
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
                     Text(option.displayName)
-                        .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
-
-                    Spacer(minLength: 4)
 
                     Text(option.categoryLabel)
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(theme.accent)
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 1.5)
                         .background(Capsule().fill(theme.accent.opacity(0.12)))
                 }
 
                 Text(option.subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.textSecondary)
-                    .lineSpacing(2)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(width: bubbleWidth, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(theme.panelSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(theme.accent.opacity(0.42), lineWidth: 1.1)
-            )
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.45 : 0.16), radius: 14, y: 6)
-            .shadow(color: theme.accent.opacity(theme.isDark ? 0.14 : 0.08), radius: 6, y: 2)
 
-            if !placeBelow {
-                SummonTooltipCaretShape(pointsDown: true)
-                    .fill(theme.panelSurface)
-                    .overlay(
-                        SummonTooltipCaretShape(pointsDown: true)
-                            .stroke(theme.accent.opacity(0.42), lineWidth: 1)
-                    )
-                    .frame(width: caretWidth, height: caretHeight)
-                    .offset(x: caretCenterX - caretWidth / 2, y: -1)
-                    .zIndex(1)
-            }
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54, alignment: .leading)
         .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: CardPickerHoverBubbleSizeKey.self, value: geo.size)
-            }
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.subtleFill.opacity(0.65))
         )
-        .offset(x: clampedX, y: yPos)
-        .allowsHitTesting(false)
-        .zIndex(100)
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 0.85)
+        )
     }
 
     @ViewBuilder

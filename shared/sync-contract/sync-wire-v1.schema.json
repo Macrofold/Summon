@@ -89,7 +89,9 @@
       "type": "string",
       "enum": [
         "title",
+        "zoneDescription",
         "tint",
+        "appearance",
         "frame",
         "minimized"
       ]

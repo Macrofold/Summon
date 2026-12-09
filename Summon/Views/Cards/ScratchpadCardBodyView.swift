@@ -483,6 +483,7 @@ struct ScratchpadCardBodyView: View {
     let store: CanvasStore
     var foregroundColor: Color = .primary
     var showPermanentToolbar: Bool = false
+    var showLockedStatusText: Bool = true
 
     @State private var isFocused: Bool = false
     @State private var isRichPainted: Bool = false
@@ -539,6 +540,8 @@ struct ScratchpadCardBodyView: View {
                     Image(systemName: locked ? "lock.fill" : "lock.open")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(locked ? theme.iconAccent : foregroundColor.opacity(0.65))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip(locked ? "Unlock note" : "Lock note (Read-Only)")
@@ -562,6 +565,8 @@ struct ScratchpadCardBodyView: View {
                         .foregroundStyle(copiedCheckmark ? Color.green : foregroundColor.opacity(0.72))
                         .contentTransition(.symbolEffect(.replace))
                         .symbolEffect(.bounce, value: copiedCheckmark)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip(copiedCheckmark ? "Copied!" : "Copy Markdown")
@@ -601,12 +606,12 @@ struct ScratchpadCardBodyView: View {
 
                 Spacer()
 
-                if locked {
+                if locked && showLockedStatusText {
                     Text("READ-ONLY")
                         .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
                         .tracking(0.5)
                         .foregroundStyle(foregroundColor.opacity(0.55))
-                } else if showRawMarkdown {
+                } else if !locked && showRawMarkdown {
                     Text("RAW MD")
                         .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
                         .tracking(0.5)

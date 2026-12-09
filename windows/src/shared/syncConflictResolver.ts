@@ -44,6 +44,17 @@ export type CardFieldGroup =
 
 export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame' | 'appBindings' | 'themeSettings';
 
+export type ZoneFieldGroup = 'title' | 'zoneDescription' | 'tint' | 'appearance' | 'frame' | 'minimized';
+
+export const ALL_ZONE_FIELD_GROUPS: readonly ZoneFieldGroup[] = [
+  'title',
+  'zoneDescription',
+  'tint',
+  'appearance',
+  'frame',
+  'minimized',
+];
+
 export type RevisionKind = 'auto' | 'named' | 'pre_restore' | 'conflict_backup' | 'pre_delete';
 
 export type CoalescingAction = 'skip_noop' | 'update_in_place' | 'insert_new';

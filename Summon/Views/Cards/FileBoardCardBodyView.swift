@@ -70,7 +70,8 @@ private final class FileBoardQuickLookPresenter: NSObject, QLPreviewPanelDataSou
         }
         installCloseObserver(for: panel)
         panel.dataSource = self
-        panel.level = .floating
+        // Float above both OverlayPanel (.floating) and PinnedCardPanels (.floating + 2) so Quick Look from a pinned File Board stays in front.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 3)
         panel.reloadData()
         panel.makeKeyAndOrderFront(nil)
     }
@@ -224,29 +225,20 @@ final class FileBoardNativeDragHandleView: NSView, NSDraggingSource {
     }
 }
 
+/// Transparent native OS drag-hit overlay placed over a SwiftUI pill so text sizing, centering, and theme colors stay 100% SwiftUI-native.
 private struct NativeDragPillRepresentable: NSViewRepresentable {
-    let label: String
     let cardSize: CGSize
     let urlsProvider: () -> (urls: [URL], tempDir: URL?)
     let onFadeOverlay: () -> Void
     let onDragEnded: (Bool) -> Void
 
     func makeNSView(context: Context) -> FileBoardNativeDragHandleView {
-        let v = FileBoardNativeDragHandleView(frame: NSRect(x: 0, y: 0, width: 92, height: 22))
-        let field = NSTextField(labelWithString: label)
-        field.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        field.alignment = .center
-        field.frame = v.bounds
-        field.autoresizingMask = [.width, .height]
-        v.addSubview(field)
+        let v = FileBoardNativeDragHandleView(frame: .zero)
         updateCallbacks(v)
         return v
     }
 
     func updateNSView(_ nsView: FileBoardNativeDragHandleView, context: Context) {
-        if let tf = nsView.subviews.first as? NSTextField {
-            tf.stringValue = label
-        }
         updateCallbacks(nsView)
     }
 
@@ -354,6 +346,8 @@ struct FileBoardCardBodyView: View {
                     Image(systemName: payload.viewMode == .grid ? "list.bullet" : "square.grid.2x2")
                         .font(.system(size: 10.5))
                         .foregroundStyle(foregroundColor.opacity(0.75))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip("Toggle Grid / List view")
@@ -364,6 +358,9 @@ struct FileBoardCardBodyView: View {
                     Label("Add", systemImage: "plus")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(foregroundColor.opacity(0.85))
+                        .padding(.horizontal, 4)
+                        .frame(minHeight: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -373,6 +370,8 @@ struct FileBoardCardBodyView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 10.5))
                         .foregroundStyle(foregroundColor.opacity(0.75))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip("Paste screenshot, file, or URL (⌘V)")
@@ -380,19 +379,26 @@ struct FileBoardCardBodyView: View {
                 Spacer()
 
                 if !items.isEmpty {
-                    NativeDragPillRepresentable(
-                        label: "Drag All (\(items.count))",
-                        cardSize: effectiveDragBoundsSize,
-                        urlsProvider: { stagedDragURLs(for: items) },
-                        onFadeOverlay: {
-                            if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
-                        },
-                        onDragEnded: { shouldHide in
-                            if !isHostedInPinnedPanel { store.onFinishOverlayFileDrag?(shouldHide) }
-                        }
-                    )
-                    .frame(width: 84, height: 20)
-                    .background(Capsule().fill(theme.accent.opacity(0.18)))
+                    Text("Drag All (\(items.count))")
+                        .font(LumenFontRegistry.uiFont(size: 10.5, weight: .semibold))
+                        .foregroundStyle(cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: foregroundColor))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(height: 22)
+                        .background(Capsule().fill(theme.accent.opacity(theme.isDark ? 0.22 : 0.14)))
+                        .overlay(
+                            NativeDragPillRepresentable(
+                                cardSize: effectiveDragBoundsSize,
+                                urlsProvider: { stagedDragURLs(for: items) },
+                                onFadeOverlay: {
+                                    if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
+                                },
+                                onDragEnded: { shouldHide in
+                                    if !isHostedInPinnedPanel { store.onFinishOverlayFileDrag?(shouldHide) }
+                                }
+                            )
+                        )
+                        .summonTooltip("Drag all \(items.count) items into another app")
 
                     Button {
                         clearBoardWithUndo()
@@ -400,6 +406,8 @@ struct FileBoardCardBodyView: View {
                         Image(systemName: "trash")
                             .font(.system(size: 10))
                             .foregroundStyle(foregroundColor.opacity(0.65))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .summonTooltip("Clear board", subtitle: "Keeps original disk files intact")
@@ -623,7 +631,7 @@ struct FileBoardCardBodyView: View {
                     .foregroundStyle(foregroundColor)
                     .lineLimit(1)
                 Spacer()
-                Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : item.mode.rawValue)
+                Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : (item.mode == .url ? "Link" : "Shortcut"))
                     .font(LumenFontRegistry.monoFont(size: 9.5, weight: .regular))
                     .foregroundStyle(foregroundColor.opacity(0.55))
             }
@@ -651,8 +659,11 @@ struct FileBoardCardBodyView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 9.5))
                     .foregroundStyle(foregroundColor.opacity(0.5))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .summonTooltip("Remove from board")
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
@@ -676,7 +687,8 @@ struct FileBoardCardBodyView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.level = .floating
+        // Float above both OverlayPanel (.floating) and PinnedCardPanels (.floating + 2) so the file picker from a pinned File Board stays in front.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 3)
         if NativePanelPresenter.runModal(panel, store: store) == .OK {
             let preferShortcut = payload.defaultStorageMode == .shortcut
             for url in panel.urls {

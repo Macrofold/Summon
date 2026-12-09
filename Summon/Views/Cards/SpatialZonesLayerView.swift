@@ -44,8 +44,6 @@ private struct SpatialZoneItemView: View {
     @State private var rawDragOrigin: CGPoint? = nil
     @State private var dragStartMembers: Set<UUID> = []
     @Environment(\.resolvedTheme) private var theme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.hasActiveWindowBackdropBlur) private var hasActiveWindowBackdropBlur
 
     private var activeDragDelta: CGSize {
         if let drag = store.activeZoneDrag, drag.zoneId == zone.id {
@@ -86,81 +84,19 @@ private struct SpatialZoneItemView: View {
             : max(8, theme.traits.panelCornerRadius)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isFocused = isFocusedSurface
-        let isCleanFlat = theme.effectiveMaterialStyle == .cleanFlat
+        let primaryInk = ZoneSurfaceBackground.resolvedForegroundColor(for: zone, theme: theme)
+        let secondaryInk = ZoneSurfaceBackground.resolvedSecondaryColor(for: zone, theme: theme)
 
         ZStack(alignment: .topLeading) {
-            // 1. Clean Lumen flat hairline frame OR translucent frosted blurred Zone Surface (for glass themes).
-            // Skip redundant per-zone CABackdropLayer/NSVisualEffectView when the full overlay already blurs the desktop,
-            // preventing overlapping backdrop-layer flicker and extra GPU compositing passes on profile open.
-            ZStack {
-                if !isCleanFlat && !reduceTransparency && !hasActiveWindowBackdropBlur {
-                    #if DIRECT_DISTRIBUTION
-                    OpticalBackdropBlurRepresentable(
-                        style: .clearFrost,
-                        intensity: 0.45,
-                        isDark: theme.isDark,
-                        cornerRadius: cornerRadius
-                    )
-                    #else
-                    VisualEffectView(
-                        material: .fullScreenUI,
-                        blendingMode: .behindWindow,
-                        state: .active,
-                        maskAlpha: 0.45
-                    )
-                    #endif
-                }
-                theme.panelSurface.opacity(
-                    isCleanFlat
-                        ? (zone.isMinimized ? 0.96 : (theme.isDark ? 0.48 : 0.62))
-                        : (reduceTransparency ? 0.94 : (theme.isDark ? 0.14 : 0.18))
-                )
-                tintColor.opacity(
-                    zone.isMinimized
-                        ? (theme.isDark ? 0.14 : 0.08)
-                        : (theme.isDark ? 0.08 : 0.05)
-                )
-                if !isCleanFlat {
-                    // Delicate top specular frosted-glass catchlight
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(theme.isDark ? 0.09 : 0.28),
-                            Color.clear
-                        ],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-            .clipShape(shape)
-            .overlay {
-                if isFocused {
-                    shape
-                        .stroke(
-                            theme.iconAccent.opacity(0.90),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4])
-                        )
-                        .padding(0.75)
-                        .allowsHitTesting(false)
-                } else {
-                    shape
-                        .strokeBorder(
-                            isCleanFlat
-                                ? (zone.tint == .neutral ? theme.border : tintColor.opacity(0.38))
-                                : tintColor.opacity(zone.isMinimized ? 0.44 : 0.30),
-                            lineWidth: 1.0
-                        )
-                        .allowsHitTesting(false)
-                }
-            }
-            .shadow(
-                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.46 : 0.22) : (theme.isDark ? 0.14 : 0.05)),
-                radius: isFocused ? 24 : 6,
-                y: isFocused ? 10 : 2.5
+            // 1. Unified Spatial Zone Surface (frosted blur by default across all themes, including Lumen!)
+            ZoneSurfaceBackground(
+                zone: zone,
+                cornerRadius: cornerRadius,
+                isFocused: isFocused
             )
             .contentShape(shape)
             .onTapGesture {
+                store.bringZoneToFront(zoneId: zone.id)
                 _ = store.focusSurface(.zone(zone.id))
             }
             .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
@@ -168,7 +104,13 @@ private struct SpatialZoneItemView: View {
 
             // 2. Seamless floating title / minimized content (no header bar fill!)
             if zone.isMinimized {
-                minimizedContent(frameWidth: frame.width, memberCount: memberIds.count, badge: aggregateBadge)
+                minimizedContent(
+                    frameWidth: frame.width,
+                    memberCount: memberIds.count,
+                    badge: aggregateBadge,
+                    primaryInk: primaryInk,
+                    secondaryInk: secondaryInk
+                )
                     .frame(width: frame.width, height: frame.height)
                     .contentShape(Rectangle())
                     .onHover { isHoveringHeader = $0 }
@@ -180,7 +122,13 @@ private struct SpatialZoneItemView: View {
                     .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
                     .contextMenu { zoneContextMenu }
             } else {
-                expandedHeaderStrip(frameWidth: frame.width, memberCount: memberIds.count, badge: aggregateBadge)
+                expandedHeaderStrip(
+                    frameWidth: frame.width,
+                    memberCount: memberIds.count,
+                    badge: aggregateBadge,
+                    primaryInk: primaryInk,
+                    secondaryInk: secondaryInk
+                )
                     .frame(width: frame.width, height: 32, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { isHoveringHeader = $0 }
@@ -220,33 +168,33 @@ private struct SpatialZoneItemView: View {
             .frame(width: frame.width, height: frame.height)
 
             // 4. Top-right Zone controls rendered above the resize overlay, inset away from outer 4-6 pt resize handles
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Spacer()
-                Menu {
-                    zoneContextMenu
+                Button {
+                    store.openZoneEditor(for: zone.id)
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 20, height: 20)
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(secondaryInk)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .summonTooltip("Zone options", subtitle: "Change tint, minimize, or delete zone")
+                .buttonStyle(.plain)
+                .summonTooltip("Edit zone", subtitle: "Edit title, description, blur style, and colors")
+                .accessibilityLabel("Edit \(zone.elementDisplayTitle)")
 
                 Button {
                     store.toggleZoneMinimized(zoneId: zone.id)
                 } label: {
                     Image(systemName: zone.isMinimized ? "plus" : "minus")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 20, height: 20)
+                        .foregroundStyle(secondaryInk)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip(zone.isMinimized ? "Expand zone" : "Minimize zone", subtitle: zone.isMinimized ? "Restore cards inside this zone" : "Collapse zone and its cards into a compact tile")
+                .accessibilityLabel(zone.isMinimized ? "Expand \(zone.elementDisplayTitle)" : "Minimize \(zone.elementDisplayTitle)")
             }
             .padding(.top, 5)
             .padding(.trailing, 8)
@@ -292,7 +240,7 @@ private struct SpatialZoneItemView: View {
     private func applyZoneResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
         guard let start = resizeStartFrame else { return }
         let minSize = zone.isMinimized ? SpatialZone.minimumCollapsedSize : SpatialZone.minimumExpandedSize
-        let shouldSnap = !shiftHeld
+        let shouldSnap = shiftHeld
         if store.isShiftSnappingActive != shouldSnap {
             store.isShiftSnappingActive = shouldSnap
         }
@@ -311,19 +259,14 @@ private struct SpatialZoneItemView: View {
 
     @ViewBuilder
     private var zoneContextMenu: some View {
+        Button("Edit Zone…") {
+            store.openZoneEditor(for: zone.id)
+        }
         Button("Rename Zone") {
             isEditingTitle = true
         }
         Button(zone.isMinimized ? "Expand Zone" : "Minimize Zone") {
             store.toggleZoneMinimized(zoneId: zone.id)
-        }
-        Divider()
-        ForEach(SpatialZoneTint.allCases, id: \.self) { tint in
-            Button(tint.displayName) {
-                var updated = zone
-                updated.tint = tint
-                store.upsertZone(updated, changedFields: ["tint"])
-            }
         }
         Divider()
         Button("Delete Zone (Keeps Cards)", role: .destructive) {
@@ -332,8 +275,14 @@ private struct SpatialZoneItemView: View {
     }
 
     @ViewBuilder
-    private func expandedHeaderStrip(frameWidth: CGFloat, memberCount: Int, badge: CardRuntimeBadgeState) -> some View {
-        HStack(spacing: 6) {
+    private func expandedHeaderStrip(
+        frameWidth: CGFloat,
+        memberCount: Int,
+        badge: CardRuntimeBadgeState,
+        primaryInk: Color,
+        secondaryInk: Color
+    ) -> some View {
+        let strip = HStack(spacing: 6) {
             if badge.isActiveOrAttention {
                 Circle()
                     .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex))
@@ -343,7 +292,7 @@ private struct SpatialZoneItemView: View {
             InlineEditableCardTitleView(
                 title: zone.title,
                 placeholder: "Zone title",
-                foregroundColor: theme.textPrimary,
+                foregroundColor: primaryInk,
                 font: LumenFontRegistry.monoFont(size: 10.5, weight: .semibold),
                 alignment: .leading,
                 lineLimit: 1,
@@ -351,29 +300,39 @@ private struct SpatialZoneItemView: View {
                 isParentHeaderHovered: isHoveringHeader,
                 showEmptyHintOnHover: true,
                 allowEmptyCommit: false,
-                opacityWhenIdle: isFocusedSurface ? 0.98 : 0.72,
+                opacityWhenIdle: isFocusedSurface ? 0.98 : 0.78,
                 isEditing: $isEditingTitle,
                 onCommit: { newTitle in
-                    var updated = zone
-                    updated.title = newTitle
-                    store.upsertZone(updated, changedFields: ["title"])
+                    store.updateZoneTitle(zoneId: zone.id, rawInput: newTitle)
                 }
             )
 
             Text("· \(memberCount)")
                 .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
-                .foregroundStyle(theme.textSecondary)
+                .foregroundStyle(secondaryInk)
 
-            Spacer(minLength: 48)
+            Spacer(minLength: 52)
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .frame(height: 30)
+
+        if zone.hasElementDescription {
+            strip.summonTooltip(zone.elementDisplayTitle, subtitle: zone.zoneDescription)
+        } else {
+            strip
+        }
     }
 
     @ViewBuilder
-    private func minimizedContent(frameWidth: CGFloat, memberCount: Int, badge: CardRuntimeBadgeState) -> some View {
-        VStack(spacing: 4) {
+    private func minimizedContent(
+        frameWidth: CGFloat,
+        memberCount: Int,
+        badge: CardRuntimeBadgeState,
+        primaryInk: Color,
+        secondaryInk: Color
+    ) -> some View {
+        let tile = VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if badge.isActiveOrAttention {
                     Circle()
@@ -382,12 +341,12 @@ private struct SpatialZoneItemView: View {
                 }
                 Image(systemName: "rectangle.stack")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tintColor)
+                    .foregroundStyle(zone.hasCustomSurfaceColors ? primaryInk : tintColor)
             }
             InlineEditableCardTitleView(
                 title: zone.title,
                 placeholder: "Zone title",
-                foregroundColor: theme.textPrimary,
+                foregroundColor: primaryInk,
                 font: .system(size: 11.5, weight: .semibold),
                 alignment: .center,
                 lineLimit: 2,
@@ -398,17 +357,21 @@ private struct SpatialZoneItemView: View {
                 opacityWhenIdle: 1.0,
                 isEditing: $isEditingTitle,
                 onCommit: { newTitle in
-                    var updated = zone
-                    updated.title = newTitle
-                    store.upsertZone(updated, changedFields: ["title"])
+                    store.updateZoneTitle(zoneId: zone.id, rawInput: newTitle)
                 }
             )
             Text("\(memberCount) card\(memberCount == 1 ? "" : "s")")
                 .font(.system(size: 10))
-                .foregroundStyle(theme.textSecondary)
+                .foregroundStyle(secondaryInk)
         }
         .padding(.top, 18)
         .padding([.horizontal, .bottom], 8)
+
+        if zone.hasElementDescription {
+            tile.summonTooltip(zone.elementDisplayTitle, subtitle: zone.zoneDescription)
+        } else {
+            tile
+        }
     }
 
     private func zoneDragGesture(currentFrame: CGRect, memberIds: [UUID]) -> some Gesture {
@@ -416,6 +379,7 @@ private struct SpatialZoneItemView: View {
             .onChanged { value in
                 if !isDragging {
                     isDragging = true
+                    store.bringZoneToFront(zoneId: zone.id)
                     dragStartOrigin = currentFrame.origin
                     // Option-drag moves ONLY the zone frame without moving member cards!
                     let frameOnly = NSEvent.modifierFlags.contains(.option)
@@ -423,7 +387,7 @@ private struct SpatialZoneItemView: View {
                     let zoneSize = currentFrame.size
                     store.activeShiftDragHandler = { shiftHeld in
                         guard isDragging, let origin = dragStartOrigin, let raw = rawDragOrigin else { return }
-                        let nextSnapEnabled = !shiftHeld
+                        let nextSnapEnabled = shiftHeld
                         if store.isShiftSnappingActive != nextSnapEnabled {
                             store.isShiftSnappingActive = nextSnapEnabled
                         }
@@ -443,7 +407,7 @@ private struct SpatialZoneItemView: View {
                     }
                 }
                 let origin = dragStartOrigin ?? currentFrame.origin
-                let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+                let shouldSnap = NSEvent.modifierFlags.contains(.shift)
                 if store.isShiftSnappingActive != shouldSnap {
                     store.isShiftSnappingActive = shouldSnap
                 }

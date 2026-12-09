@@ -71,7 +71,7 @@ private struct ScratchpadEditorSection: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
-            DisclosureGroup("Raw Markdown Source", isExpanded: $showRawSource) {
+            SummonDisclosureSection("Raw Markdown Source", isExpanded: $showRawSource) {
                 TextEditor(text: Binding(
                     get: { payload.markdown },
                     set: { val in
@@ -87,7 +87,6 @@ private struct ScratchpadEditorSection: View {
                 .frame(minHeight: 110, maxHeight: 200)
                 .padding(6)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                .padding(.top, 4)
             }
             .font(.system(size: 11.5, weight: .medium))
         }
@@ -156,6 +155,8 @@ private struct ChecklistEditorRow: View {
                 Image(systemName: "chevron.up")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(canMoveUp ? .secondary : .quaternary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!canMoveUp)
@@ -165,6 +166,8 @@ private struct ChecklistEditorRow: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(canMoveDown ? .secondary : .quaternary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!canMoveDown)
@@ -174,6 +177,8 @@ private struct ChecklistEditorRow: View {
                 Image(systemName: item.defaultChecked ? "star.fill" : "star")
                     .font(.system(size: 11))
                     .foregroundStyle(item.defaultChecked ? .orange : .secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .summonTooltip("Default checked on Reset")
@@ -181,6 +186,8 @@ private struct ChecklistEditorRow: View {
             Button(role: .destructive, action: onDelete) {
                 Image(systemName: "trash")
                     .font(.system(size: 11))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -705,7 +712,10 @@ private struct MacroEditorSection: View {
                                 p.steps.swapAt(i, i - 1)
                             }
                         } label: {
-                            Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold))
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(idx == 0)
@@ -718,7 +728,10 @@ private struct MacroEditorSection: View {
                                 p.steps.swapAt(i, i + 1)
                             }
                         } label: {
-                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(idx >= payload.steps.count - 1)
@@ -728,7 +741,10 @@ private struct MacroEditorSection: View {
                         Button(role: .destructive) {
                             mutate { $0.steps.removeAll { $0.id == stepId } }
                         } label: {
-                            Image(systemName: "trash").font(.system(size: 11))
+                            Image(systemName: "trash")
+                                .font(.system(size: 11))
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }

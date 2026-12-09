@@ -193,6 +193,7 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
               key={item.id}
               onMouseEnter={() => setHoveredItemId(item.id)}
               onMouseLeave={() => setHoveredItemId((cur) => (cur === item.id ? null : cur))}
+              onClick={() => toggleItem(item.id)}
               style={{
                 display: 'flex',
                 alignItems: 'flex-start',
@@ -202,11 +203,13 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                 padding: '2px 4px',
                 borderRadius: 5,
                 background: isHovered ? 'rgba(128,128,128,0.08)' : 'transparent',
+                cursor: 'pointer',
               }}
             >
               <input
                 type="checkbox"
                 checked={item.isChecked}
+                onClick={(e) => e.stopPropagation()}
                 onChange={() => toggleItem(item.id)}
                 style={{
                   marginTop: 2,
@@ -217,12 +220,10 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <span
-                  onClick={() => toggleItem(item.id)}
                   style={{
                     textDecoration: item.isChecked ? 'line-through' : 'none',
                     opacity: item.isChecked ? 0.6 : 1,
                     wordBreak: 'break-word',
-                    cursor: 'pointer',
                   }}
                 >
                   {item.text}
@@ -233,7 +234,10 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                     className="summon-dashed-token"
                     onMouseEnter={() => setHighlightedCardId(item.linkedCardId!)}
                     onMouseLeave={() => setHighlightedCardId(null)}
-                    onClick={() => void activateCard(item.linkedCardId!)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void activateCard(item.linkedCardId!);
+                    }}
                     title={`Run / activate @${linkedTitle}`}
                     style={{
                       marginLeft: 5,
@@ -244,32 +248,34 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                   </button>
                 )}
               </div>
-              {isHovered && (
-                <button
-                  type="button"
-                  title="Delete item"
-                  aria-label={`Delete ${item.text}`}
-                  onClick={() => deleteItem(item.id)}
-                  style={{
-                    border: 'none',
-                    background: 'rgba(128,128,128,0.16)',
-                    color: 'inherit',
-                    width: 16,
-                    height: 16,
-                    borderRadius: 999,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    fontSize: 10,
-                    flexShrink: 0,
-                    padding: 0,
-                    opacity: 0.72,
-                  }}
-                >
-                  ×
-                </button>
-              )}
+              <button
+                type="button"
+                title="Delete item"
+                aria-label={`Delete ${item.text}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteItem(item.id);
+                }}
+                style={{
+                  border: 'none',
+                  background: 'rgba(128,128,128,0.16)',
+                  color: 'inherit',
+                  width: 16,
+                  height: 16,
+                  borderRadius: 999,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  fontSize: 10,
+                  flexShrink: 0,
+                  padding: 0,
+                  opacity: isHovered ? 0.72 : 0,
+                  pointerEvents: isHovered ? 'auto' : 'none',
+                }}
+              >
+                ×
+              </button>
             </div>
           );
         })}
@@ -278,7 +284,10 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
           <div
             onMouseEnter={() => setHoveringAddZone(true)}
             onMouseLeave={() => setHoveringAddZone(false)}
-            onClick={() => addInputRef.current?.focus()}
+            onClick={() => {
+              setAddInputFocused(true);
+              requestAnimationFrame(() => addInputRef.current?.focus());
+            }}
             style={{
               minHeight: 30,
               display: 'flex',
@@ -287,6 +296,7 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
               padding: '2px 4px',
               borderRadius: 5,
               background: showBlankAddRow ? 'rgba(128,128,128,0.06)' : 'transparent',
+              cursor: 'text',
             }}
           >
             {showBlankAddRow && (

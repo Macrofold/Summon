@@ -9,7 +9,7 @@ export const MIN_CARD_SIZE = { width: 64, height: 48 } as const;
 export const DEFAULT_BROWSER_EXPANDED_SIZE = { width: 860, height: 620 } as const;
 export const MIN_BROWSER_EXPANDED_SIZE = { width: 440, height: 340 } as const;
 export const DEFAULT_MASTER_LIST_SIZE = { width: 320, height: 520 } as const;
-export const MIN_MASTER_LIST_SIZE = { width: 260, height: 200 } as const;
+export const MIN_MASTER_LIST_SIZE = { width: 300, height: 200 } as const;
 
 export const DEFAULT_BACKDROP_TINT_LIGHT = 0.20;
 export const DEFAULT_BACKDROP_TINT_DARK = 0.25;
@@ -211,11 +211,23 @@ export type CardPayload =
 
 export type SpatialZoneTint = 'neutral' | 'slate' | 'blue' | 'teal' | 'green' | 'amber' | 'rose' | 'violet';
 
-export interface SpatialZone {
+export type SpatialZoneSurfaceStyle = 'frosted_blur' | 'clean_flat';
+
+export interface SurfaceColorAppearance {
+  backgroundColorHex?: string | null;
+  foregroundColorHex?: string | null;
+  darkBackgroundColorHex?: string | null;
+  darkForegroundColorHex?: string | null;
+  colorPresetId?: string | null;
+}
+
+export interface SpatialZone extends SurfaceColorAppearance {
   id: string;
   profileId: string;
   title: string;
+  zoneDescription?: string;
   tint: SpatialZoneTint;
+  surfaceStyle?: SpatialZoneSurfaceStyle;
   expandedFrame: StoredRect;
   collapsedFrame: StoredRect;
   isMinimized: boolean;
@@ -947,8 +959,9 @@ const PROFILE_KNOWN_KEYS = new Set([
 ]);
 
 const ZONE_KNOWN_KEYS = new Set([
-  'id', 'profileId', 'title', 'tint', 'expandedFrame', 'collapsedFrame',
-  'isMinimized', 'minimizedCardIds', 'zIndex', 'createdAt', 'updatedAt',
+  'id', 'profileId', 'title', 'zoneDescription', 'tint', 'surfaceStyle',
+  'backgroundColorHex', 'foregroundColorHex', 'darkBackgroundColorHex', 'darkForegroundColorHex', 'colorPresetId',
+  'expandedFrame', 'collapsedFrame', 'isMinimized', 'minimizedCardIds', 'zIndex', 'createdAt', 'updatedAt',
 ]);
 
 const OVERRIDES_KNOWN_KEYS = new Set([
@@ -1275,7 +1288,14 @@ export function decodeSpatialZone(raw: unknown): SpatialZone | null {
     id: normalizeUUID(raw.id),
     profileId: normalizeUUID(raw.profileId),
     title: raw.title,
+    zoneDescription: typeof raw.zoneDescription === 'string' ? raw.zoneDescription : '',
     tint: typeof raw.tint === 'string' && VALID_ZONE_TINTS.has(raw.tint) ? (raw.tint as SpatialZoneTint) : 'neutral',
+    surfaceStyle: raw.surfaceStyle === 'clean_flat' ? 'clean_flat' : 'frosted_blur',
+    backgroundColorHex: typeof raw.backgroundColorHex === 'string' ? raw.backgroundColorHex : null,
+    foregroundColorHex: typeof raw.foregroundColorHex === 'string' ? raw.foregroundColorHex : null,
+    darkBackgroundColorHex: typeof raw.darkBackgroundColorHex === 'string' ? raw.darkBackgroundColorHex : null,
+    darkForegroundColorHex: typeof raw.darkForegroundColorHex === 'string' ? raw.darkForegroundColorHex : null,
+    colorPresetId: typeof raw.colorPresetId === 'string' ? raw.colorPresetId : null,
     expandedFrame: expanded,
     collapsedFrame: collapsed,
     isMinimized: typeof raw.isMinimized === 'boolean' ? raw.isMinimized : false,

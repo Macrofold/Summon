@@ -89,7 +89,39 @@ import {
 import { SummonSqliteStore } from './sync/sqliteStore';
 
 const TRASH_RETENTION_MS = 30 * 86_400_000;
-const ZONE_SYNC_FIELD_GROUPS = ['title', 'tint', 'frame', 'minimized'] as const;
+const ZONE_SYNC_FIELD_GROUPS = ['title', 'zoneDescription', 'tint', 'appearance', 'frame', 'minimized'] as const;
+
+function computeChangedZoneFieldGroups(prev: SpatialZone | undefined, next: SpatialZone): string[] {
+  if (!prev) return [...ZONE_SYNC_FIELD_GROUPS];
+  const changed: string[] = [];
+  if (prev.title !== next.title) changed.push('title');
+  if ((prev.zoneDescription ?? '') !== (next.zoneDescription ?? '')) changed.push('zoneDescription');
+  if (prev.tint !== next.tint) changed.push('tint');
+  if (
+    (prev.surfaceStyle ?? 'frosted_blur') !== (next.surfaceStyle ?? 'frosted_blur') ||
+    (prev.backgroundColorHex ?? null) !== (next.backgroundColorHex ?? null) ||
+    (prev.foregroundColorHex ?? null) !== (next.foregroundColorHex ?? null) ||
+    (prev.darkBackgroundColorHex ?? null) !== (next.darkBackgroundColorHex ?? null) ||
+    (prev.darkForegroundColorHex ?? null) !== (next.darkForegroundColorHex ?? null) ||
+    (prev.colorPresetId ?? null) !== (next.colorPresetId ?? null)
+  ) {
+    changed.push('appearance');
+  }
+  if (
+    prev.zIndex !== next.zIndex ||
+    JSON.stringify(prev.expandedFrame) !== JSON.stringify(next.expandedFrame) ||
+    JSON.stringify(prev.collapsedFrame) !== JSON.stringify(next.collapsedFrame)
+  ) {
+    changed.push('frame');
+  }
+  if (
+    prev.isMinimized !== next.isMinimized ||
+    JSON.stringify(prev.minimizedCardIds ?? []) !== JSON.stringify(next.minimizedCardIds ?? [])
+  ) {
+    changed.push('minimized');
+  }
+  return changed.length > 0 ? changed : [...ZONE_SYNC_FIELD_GROUPS];
+}
 
 export type DeltaListener = (delta: WorkspaceDeltaEvent) => void;
 export type HealthListener = (health: StoreHealthState) => void;
@@ -690,11 +722,15 @@ export class WorkspaceController {
     if (!this.profiles.some((p) => p.id === zone.profileId)) {
       return { ok: false, error: 'Profile not found for Spatial Zone.' };
     }
+    const existing = this.zonesById[zone.id];
     const clean: SpatialZone = {
       ...zone,
       title: zone.title.trim() || 'Zone',
+      zoneDescription: zone.zoneDescription ?? '',
+      surfaceStyle: zone.surfaceStyle === 'clean_flat' ? 'clean_flat' : 'frosted_blur',
       updatedAt: formatIso8601UtcSeconds(),
     };
+    const changedFields = computeChangedZoneFieldGroups(existing, clean);
     this.zonesById[clean.id] = clean;
     if (this.sqlite) {
       this.sqlite.runInTransaction(() => {
@@ -703,7 +739,7 @@ export class WorkspaceController {
           'zone',
           clean.id,
           'upsert',
-          [...ZONE_SYNC_FIELD_GROUPS],
+          changedFields,
           clean,
           this.sqlite!.getZoneServerRev(clean.id)
         );
@@ -727,11 +763,15 @@ export class WorkspaceController {
       return { ok: false, error: 'Profile not found for Spatial Zone.' };
     }
     const now = formatIso8601UtcSeconds();
+    const existingZone = this.zonesById[zone.id];
     const cleanZone: SpatialZone = {
       ...zone,
       title: zone.title.trim() || 'Zone',
+      zoneDescription: zone.zoneDescription ?? '',
+      surfaceStyle: zone.surfaceStyle === 'clean_flat' ? 'clean_flat' : 'frosted_blur',
       updatedAt: now,
     };
+    const changedFields = computeChangedZoneFieldGroups(existingZone, cleanZone);
     this.zonesById[cleanZone.id] = cleanZone;
 
     const updatedCards: Card[] = [];
@@ -754,7 +794,7 @@ export class WorkspaceController {
           'zone',
           cleanZone.id,
           'upsert',
-          [...ZONE_SYNC_FIELD_GROUPS],
+          changedFields,
           cleanZone,
           this.sqlite!.getZoneServerRev(cleanZone.id)
         );

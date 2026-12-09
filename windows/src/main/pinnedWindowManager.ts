@@ -108,6 +108,7 @@ export class PinnedWindowManager {
   private readonly tempUnlockedCardIds = new Set<string>();
   private altPollTimer: ReturnType<typeof setInterval> | null = null;
   private isDisposing = false;
+  private overlayModalActive = false;
 
   constructor(opts: PinnedWindowManagerOptions) {
     this.opts = opts;
@@ -146,6 +147,40 @@ export class PinnedWindowManager {
   public isPinned(cardId: string): boolean {
     const win = this.windowsByCardId.get(cardId);
     return Boolean(win && !win.isDestroyed());
+  }
+
+  /**
+   * Coordinates pinned window Z-order with the Summon overlay:
+   * - Normal state: `'screen-saver'` level 1 so pinned cards stay accessible above the overlay (level 0).
+   * - While an overlay Card Editor or modal is open: steps pinned cards down to `'floating'` so they never cover the modal.
+   */
+  public setOverlayModalActive(active: boolean): void {
+    this.overlayModalActive = active;
+    for (const win of this.windowsByCardId.values()) {
+      if (win.isDestroyed() || !win.isVisible()) continue;
+      if (active) {
+        win.setAlwaysOnTop(true, 'floating');
+      } else {
+        win.setAlwaysOnTop(true, 'screen-saver', 1);
+        win.moveTop();
+      }
+    }
+  }
+
+  /** Keeps all visible pinned card windows ordered cleanly above the overlay whenever Summon opens (unless a modal is open). */
+  public bringPinnedToFront(): void {
+    this.setOverlayModalActive(this.overlayModalActive);
+  }
+
+  /** Brings an existing pinned card window to the top and focuses it without unpinning it. */
+  public focusCard(cardId: string): boolean {
+    const win = this.windowsByCardId.get(cardId);
+    if (!win || win.isDestroyed()) return false;
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    win.show();
+    win.moveTop();
+    win.focus();
+    return true;
   }
 
   public pinCard(
@@ -228,7 +263,7 @@ export class PinnedWindowManager {
         sandbox: true,
       },
     });
-    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setContentProtection(state.hideFromCapture);
     win.setOpacity(clampEffectivePinOpacity(state.opacity, this.opts.isReduceTransparency()));

@@ -1636,3 +1636,50 @@ export function resolveCardColorsForTheme(
     darkFg: resolvedTheme.theme.dark.textPrimaryHex,
   });
 }
+
+/** True when a SpatialZone has an explicit non-default color preset or custom Light/Dark hex override. */
+export function zoneHasCustomSurfaceColors(zone: {
+  backgroundColorHex?: string | null;
+  foregroundColorHex?: string | null;
+  darkBackgroundColorHex?: string | null;
+  darkForegroundColorHex?: string | null;
+  colorPresetId?: string | null;
+}): boolean {
+  if (zone.colorPresetId === PRESET_THEME_DEFAULT.id) return false;
+  return Boolean(
+    zone.colorPresetId ||
+      zone.backgroundColorHex ||
+      zone.foregroundColorHex ||
+      zone.darkBackgroundColorHex ||
+      zone.darkForegroundColorHex
+  );
+}
+
+/** Shared Light/Dark surface color resolver for SpatialZones (reusing `resolveCardColorsForTheme`). */
+export function resolveZoneColorsForTheme(
+  zone: {
+    backgroundColorHex?: string | null;
+    foregroundColorHex?: string | null;
+    darkBackgroundColorHex?: string | null;
+    darkForegroundColorHex?: string | null;
+    colorPresetId?: string | null;
+  },
+  resolvedTheme: ResolvedTheme
+): { backgroundHex: string; foregroundHex: string } {
+  if (!zoneHasCustomSurfaceColors(zone)) {
+    return {
+      backgroundHex: resolvedTheme.palette.panelSurfaceHex,
+      foregroundHex: resolvedTheme.palette.textPrimaryHex,
+    };
+  }
+  return resolveCardColorsForTheme(
+    {
+      backgroundColorHex: zone.backgroundColorHex ?? PRESET_THEME_DEFAULT.backgroundHex,
+      foregroundColorHex: zone.foregroundColorHex ?? PRESET_THEME_DEFAULT.foregroundHex,
+      darkBackgroundColorHex: zone.darkBackgroundColorHex ?? null,
+      darkForegroundColorHex: zone.darkForegroundColorHex ?? null,
+      colorPresetId: zone.colorPresetId ?? null,
+    },
+    resolvedTheme
+  );
+}

@@ -224,6 +224,10 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
         termRef.current?.focus();
       }}
       onKeyDown={(e) => {
+        // Allow Ctrl+W to propagate out of floating Expanded Terminal windows so Ctrl+W closes the window cleanly.
+        if (!compact && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+          return;
+        }
         // Keep Escape, Enter, Space, arrows, Tab inside the live terminal
         e.stopPropagation();
       }}

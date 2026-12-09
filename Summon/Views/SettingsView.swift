@@ -399,7 +399,7 @@ private struct SettingsThemedContent: View {
                         .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                         .toggleStyle(.switch)
 
-                        Text("Canvas tip: Cards, zones, and floating panels snap to the subtle 16-pt grid by default. Hold Shift while dragging or resizing for free placement.")
+                        Text("Canvas tip: Cards, zones, and floating panels move freely by default. Hold Shift while dragging or resizing to snap to the 16-pt alignment grid.")
                             .font(LumenFontRegistry.uiFont(size: 11.5))
                             .foregroundStyle(resolvedTheme.textSecondary)
                             .padding(.top, 2)

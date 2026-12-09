@@ -83,9 +83,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         store.onUnpinAllCards = { [weak pinnedManager] in
             pinnedManager?.unpinAll()
         }
+        store.onSyncPinnedWindowLevel = { [weak pinnedManager] shouldStepBehind in
+            pinnedManager?.syncPinnedPanelLevels(overlayHasFrontModalOrEditor: shouldStepBehind)
+        }
 
         overlayController.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
+        }
+        overlayController.onOverlayDidShow = { [weak pinnedManager] in
+            pinnedManager?.bringPinnedPanelsToFront()
         }
         store.onOpenSettings = { [weak self] initialTab in
             self?.openSettingsWindow(initialTab: initialTab)
@@ -375,6 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
         if let existing = settingsWindow {
             store.isSettingsWindowVisible = true
+            existing.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 3)
             applyAppAppearance(store.settings.appearancePreference)
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -390,7 +397,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         window.setContentSize(NSSize(width: 860, height: 720))
         window.center()
         window.isReleasedWhenClosed = false
-        window.level = .floating
+        // Float above both OverlayPanel (.floating) and PinnedCardPanels (.floating + 2) so Settings is never obscured.
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 3)
         window.delegate = self
 
         self.settingsWindow = window

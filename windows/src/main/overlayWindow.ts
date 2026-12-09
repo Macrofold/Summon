@@ -136,6 +136,8 @@ export class OverlayWindowController {
       if (!this.visible || this.interactionState !== 'interactive') return;
       if (this.auxiliaryModalCount > 0 || this.auxiliaryModalKeys.size > 0) return;
       if (performance.now() - this.lastShownAt < BLUR_GRACE_MS) return;
+      const fg = this.opts.win32.getForegroundWindow();
+      if (fg !== 0n && this.opts.getOwnHwnds?.().has(fg)) return;
       // Deliberate app-switch dismissal: do NOT steal focus back!
       this.hide({ restoreFocus: false, fastFade: false });
     });
@@ -197,6 +199,7 @@ export class OverlayWindowController {
   }
 
   private profileLocked = false;
+  private hasOpenInteractiveUI = false;
 
   public setProfileLocked(locked: boolean): void {
     this.profileLocked = locked;
@@ -204,6 +207,14 @@ export class OverlayWindowController {
 
   public isProfileLocked(): boolean {
     return this.profileLocked;
+  }
+
+  public setHasOpenInteractiveUI(open: boolean): void {
+    this.hasOpenInteractiveUI = open;
+  }
+
+  public getHasOpenInteractiveUI(): boolean {
+    return this.hasOpenInteractiveUI;
   }
 
   public getInteractionState(): OverlayInteractionState {
@@ -300,12 +311,18 @@ export class OverlayWindowController {
     }
   }
 
-  public show(ownHwnds: ReadonlySet<bigint>): void {
+  public show(
+    ownHwnds: ReadonlySet<bigint>,
+    opts?: { skipAutoProfileSwitch?: boolean; onPresented?: () => void }
+  ): void {
     this.interactionState = 'interactive';
-    this.showInternal(ownHwnds);
+    this.showInternal(ownHwnds, opts);
   }
 
-  private showInternal(ownHwnds: ReadonlySet<bigint>): void {
+  private showInternal(
+    ownHwnds: ReadonlySet<bigint>,
+    opts?: { skipAutoProfileSwitch?: boolean; onPresented?: () => void }
+  ): void {
     const win = this.prewarm();
 
     // Step 1: Capture previous foreground HWND & process exe name BEFORE showing overlay
@@ -316,8 +333,12 @@ export class OverlayWindowController {
       externalExe = this.opts.win32.getForegroundProcessExeName?.(fg) ?? null;
     }
 
-    // Step 1.5: Pre-paint App-Aware Auto-Profile Switching synchronously before OVERLAY_SHOWN
-    const autoSwitchRes = this.opts.onBeforeShowExternalApp?.(externalExe) ?? { autoSwitchedAppName: null };
+    // Step 1.5: Pre-paint App-Aware Auto-Profile Switching synchronously before OVERLAY_SHOWN.
+    // Never auto-switch profiles while a Card Editor or modal is open so reopening Summon preserves in-progress UI.
+    const shouldSkipAutoSwitch = Boolean(opts?.skipAutoProfileSwitch || this.hasOpenInteractiveUI);
+    const autoSwitchRes = shouldSkipAutoSwitch
+      ? { autoSwitchedAppName: null }
+      : (this.opts.onBeforeShowExternalApp?.(externalExe) ?? { autoSwitchedAppName: null });
 
     // Step 2: Lock to monitor containing pointer (DPI-independent DIP workArea excluding Taskbar)
     const cursor = screen.getCursorScreenPoint();
@@ -367,6 +388,7 @@ export class OverlayWindowController {
         win.focus();
       }
       this.opts.onShown?.();
+      opts?.onPresented?.();
     };
 
     if (this.opts.backdropBlur?.strategy === 'snapshot-filter' && this.opts.getBlurConfig) {

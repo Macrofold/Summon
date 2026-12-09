@@ -371,8 +371,8 @@ export const AISettingsTab: React.FC = () => {
           const testRes = byokTestStatus[prov.id];
           return (
             <div key={prov.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{ width: 200, fontSize: 12.5, fontWeight: 600 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 160, width: 185, fontSize: 12.5, fontWeight: 600 }}>
                   {prov.label} {saved && <span style={{ color: '#22c55e', fontSize: 11 }}>✓ Saved</span>}
                 </div>
                 <input
@@ -387,7 +387,7 @@ export const AISettingsTab: React.FC = () => {
                     }
                   }}
                   placeholder={saved ? '•••••••• (replace key)' : 'Paste API key…'}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 160 }}
                 />
                 <button
                   type="button"

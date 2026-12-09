@@ -104,19 +104,27 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 
 CREATE TABLE IF NOT EXISTS zones (
-  id                      TEXT PRIMARY KEY,
-  profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  title                   TEXT NOT NULL,
-  tint                    TEXT NOT NULL DEFAULT 'neutral',
-  expanded_frame_json     TEXT NOT NULL,
-  collapsed_frame_json    TEXT NOT NULL,
-  is_minimized            INTEGER NOT NULL DEFAULT 0,
-  minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
-  z_index                 INTEGER NOT NULL DEFAULT 0,
-  server_rev              INTEGER NOT NULL DEFAULT 0,
-  field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
-  created_at_ms           INTEGER NOT NULL,
-  updated_at_ms           INTEGER NOT NULL
+  id                         TEXT PRIMARY KEY,
+  profile_id                 TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  title                      TEXT NOT NULL,
+  zone_description           TEXT NOT NULL DEFAULT '',
+  tint                       TEXT NOT NULL DEFAULT 'neutral',
+  surface_style              TEXT NOT NULL DEFAULT 'frosted_blur',
+  background_color_hex       TEXT,
+  foreground_color_hex       TEXT,
+  dark_background_color_hex  TEXT,
+  dark_foreground_color_hex  TEXT,
+  color_preset_id            TEXT,
+  expanded_frame_json        TEXT NOT NULL,
+  collapsed_frame_json       TEXT NOT NULL,
+  is_minimized               INTEGER NOT NULL DEFAULT 0,
+  minimized_card_ids_json    TEXT NOT NULL DEFAULT '[]',
+  z_index                    INTEGER NOT NULL DEFAULT 0,
+  server_rev                 INTEGER NOT NULL DEFAULT 0,
+  field_timestamps_json      TEXT NOT NULL DEFAULT '{}',
+  extra_fields_json          TEXT NOT NULL DEFAULT '{}',
+  created_at_ms              INTEGER NOT NULL,
+  updated_at_ms              INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
 
@@ -423,19 +431,27 @@ export class SummonSqliteStore {
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);
       CREATE TABLE IF NOT EXISTS zones (
-        id                      TEXT PRIMARY KEY,
-        profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-        title                   TEXT NOT NULL,
-        tint                    TEXT NOT NULL DEFAULT 'neutral',
-        expanded_frame_json     TEXT NOT NULL,
-        collapsed_frame_json    TEXT NOT NULL,
-        is_minimized            INTEGER NOT NULL DEFAULT 0,
-        minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
-        z_index                 INTEGER NOT NULL DEFAULT 0,
-        server_rev              INTEGER NOT NULL DEFAULT 0,
-        field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
-        created_at_ms           INTEGER NOT NULL,
-        updated_at_ms           INTEGER NOT NULL
+        id                         TEXT PRIMARY KEY,
+        profile_id                 TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        title                      TEXT NOT NULL,
+        zone_description           TEXT NOT NULL DEFAULT '',
+        tint                       TEXT NOT NULL DEFAULT 'neutral',
+        surface_style              TEXT NOT NULL DEFAULT 'frosted_blur',
+        background_color_hex       TEXT,
+        foreground_color_hex       TEXT,
+        dark_background_color_hex  TEXT,
+        dark_foreground_color_hex  TEXT,
+        color_preset_id            TEXT,
+        expanded_frame_json        TEXT NOT NULL,
+        collapsed_frame_json       TEXT NOT NULL,
+        is_minimized               INTEGER NOT NULL DEFAULT 0,
+        minimized_card_ids_json    TEXT NOT NULL DEFAULT '[]',
+        z_index                    INTEGER NOT NULL DEFAULT 0,
+        server_rev                 INTEGER NOT NULL DEFAULT 0,
+        field_timestamps_json      TEXT NOT NULL DEFAULT '{}',
+        extra_fields_json          TEXT NOT NULL DEFAULT '{}',
+        created_at_ms              INTEGER NOT NULL,
+        updated_at_ms              INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
     `);
@@ -456,6 +472,14 @@ export class SummonSqliteStore {
     ensureCol('profiles', 'app_bindings_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('profiles', 'theme_settings_json', 'TEXT');
     ensureCol('zones', 'tint', "TEXT NOT NULL DEFAULT 'neutral'");
+    ensureCol('zones', 'zone_description', "TEXT NOT NULL DEFAULT ''");
+    ensureCol('zones', 'surface_style', "TEXT NOT NULL DEFAULT 'frosted_blur'");
+    ensureCol('zones', 'background_color_hex', 'TEXT');
+    ensureCol('zones', 'foreground_color_hex', 'TEXT');
+    ensureCol('zones', 'dark_background_color_hex', 'TEXT');
+    ensureCol('zones', 'dark_foreground_color_hex', 'TEXT');
+    ensureCol('zones', 'color_preset_id', 'TEXT');
+    ensureCol('zones', 'extra_fields_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('zones', 'is_minimized', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('zones', 'minimized_card_ids_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('cards', 'presets_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -592,18 +616,28 @@ export class SummonSqliteStore {
 
       const upsertZone = this.stmt(`
         INSERT INTO zones (
-          id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
-          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)
+          id, profile_id, title, zone_description, tint, surface_style,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          expanded_frame_json, collapsed_frame_json,
+          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           title = excluded.title,
+          zone_description = excluded.zone_description,
           tint = excluded.tint,
+          surface_style = excluded.surface_style,
+          background_color_hex = excluded.background_color_hex,
+          foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
+          color_preset_id = excluded.color_preset_id,
           expanded_frame_json = excluded.expanded_frame_json,
           collapsed_frame_json = excluded.collapsed_frame_json,
           is_minimized = excluded.is_minimized,
           minimized_card_ids_json = excluded.minimized_card_ids_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `);
       const survivingZoneIds = new Set<string>();
@@ -614,12 +648,20 @@ export class SummonSqliteStore {
           z.id,
           z.profileId,
           z.title,
+          z.zoneDescription ?? '',
           z.tint,
+          z.surfaceStyle ?? 'frosted_blur',
+          z.backgroundColorHex ?? null,
+          z.foregroundColorHex ?? null,
+          z.darkBackgroundColorHex ?? null,
+          z.darkForegroundColorHex ?? null,
+          z.colorPresetId ?? null,
           JSON.stringify(z.expandedFrame),
           JSON.stringify(z.collapsedFrame),
           z.isMinimized ? 1 : 0,
           JSON.stringify(z.minimizedCardIds ?? []),
           z.zIndex,
+          JSON.stringify(z._unknownFields ?? {}),
           Date.parse(z.createdAt) || nowMs,
           Date.parse(z.updatedAt) || nowMs
         );
@@ -953,13 +995,22 @@ export class SummonSqliteStore {
     const nowMs = Date.now();
     this.stmt(`
       INSERT INTO zones (
-        id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
-        is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, profile_id, title, zone_description, tint, surface_style,
+        background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+        expanded_frame_json, collapsed_frame_json,
+        is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         profile_id = excluded.profile_id,
         title = excluded.title,
+        zone_description = excluded.zone_description,
         tint = excluded.tint,
+        surface_style = excluded.surface_style,
+        background_color_hex = excluded.background_color_hex,
+        foreground_color_hex = excluded.foreground_color_hex,
+        dark_background_color_hex = excluded.dark_background_color_hex,
+        dark_foreground_color_hex = excluded.dark_foreground_color_hex,
+        color_preset_id = excluded.color_preset_id,
         expanded_frame_json = excluded.expanded_frame_json,
         collapsed_frame_json = excluded.collapsed_frame_json,
         is_minimized = excluded.is_minimized,
@@ -967,12 +1018,20 @@ export class SummonSqliteStore {
         z_index = excluded.z_index,
         server_rev = excluded.server_rev,
         field_timestamps_json = excluded.field_timestamps_json,
+        extra_fields_json = excluded.extra_fields_json,
         updated_at_ms = excluded.updated_at_ms;
     `).run(
       zone.id,
       zone.profileId,
       zone.title,
+      zone.zoneDescription ?? '',
       zone.tint,
+      zone.surfaceStyle ?? 'frosted_blur',
+      zone.backgroundColorHex ?? null,
+      zone.foregroundColorHex ?? null,
+      zone.darkBackgroundColorHex ?? null,
+      zone.darkForegroundColorHex ?? null,
+      zone.colorPresetId ?? null,
       JSON.stringify(zone.expandedFrame),
       JSON.stringify(zone.collapsedFrame),
       zone.isMinimized ? 1 : 0,
@@ -980,6 +1039,7 @@ export class SummonSqliteStore {
       zone.zIndex,
       meta.serverRev,
       JSON.stringify(meta.fieldTimestamps),
+      JSON.stringify(zone._unknownFields ?? {}),
       Date.parse(zone.createdAt) || nowMs,
       Date.parse(zone.updatedAt) || nowMs
     );
@@ -1408,19 +1468,31 @@ export class SummonSqliteStore {
     const zoneRows = this.db
       .prepare('SELECT * FROM zones ORDER BY z_index ASC, created_at_ms ASC;')
       .all() as Array<Record<string, unknown>>;
-    const zones: SpatialZone[] = zoneRows.map((r) => ({
-      id: String(r.id),
-      profileId: String(r.profile_id),
-      title: String(r.title),
-      tint: String(r.tint ?? 'neutral') as SpatialZoneTint,
-      expandedFrame: this.safeJsonParse(r.expanded_frame_json, { x: 40, y: 40, width: 420, height: 300 }),
-      collapsedFrame: this.safeJsonParse(r.collapsed_frame_json, { x: 40, y: 40, width: 220, height: 44 }),
-      isMinimized: Number(r.is_minimized ?? 0) !== 0,
-      minimizedCardIds: this.safeJsonParse(r.minimized_card_ids_json, []),
-      zIndex: Number(r.z_index ?? 0),
-      createdAt: new Date(Number(r.created_at_ms)).toISOString(),
-      updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
-    }));
+    const zones: SpatialZone[] = zoneRows.map((r) => {
+      const extras = this.safeJsonParse<Record<string, unknown> | null>(r.extra_fields_json, null);
+      const nonEmptyExtras = extras && Object.keys(extras).length > 0 ? extras : undefined;
+      return {
+        id: String(r.id),
+        profileId: String(r.profile_id),
+        title: String(r.title),
+        zoneDescription: String(r.zone_description ?? ''),
+        tint: String(r.tint ?? 'neutral') as SpatialZoneTint,
+        surfaceStyle: r.surface_style === 'clean_flat' ? 'clean_flat' : 'frosted_blur',
+        backgroundColorHex: typeof r.background_color_hex === 'string' ? r.background_color_hex : null,
+        foregroundColorHex: typeof r.foreground_color_hex === 'string' ? r.foreground_color_hex : null,
+        darkBackgroundColorHex: typeof r.dark_background_color_hex === 'string' ? r.dark_background_color_hex : null,
+        darkForegroundColorHex: typeof r.dark_foreground_color_hex === 'string' ? r.dark_foreground_color_hex : null,
+        colorPresetId: typeof r.color_preset_id === 'string' ? r.color_preset_id : null,
+        expandedFrame: this.safeJsonParse(r.expanded_frame_json, { x: 40, y: 40, width: 420, height: 300 }),
+        collapsedFrame: this.safeJsonParse(r.collapsed_frame_json, { x: 40, y: 40, width: 220, height: 44 }),
+        isMinimized: Number(r.is_minimized ?? 0) !== 0,
+        minimizedCardIds: this.safeJsonParse(r.minimized_card_ids_json, []),
+        zIndex: Number(r.z_index ?? 0),
+        createdAt: new Date(Number(r.created_at_ms)).toISOString(),
+        updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
+        ...(nonEmptyExtras ? { _unknownFields: nonEmptyExtras } : {}),
+      };
+    });
 
     const cardRows = this.db.prepare('SELECT * FROM cards;').all() as Array<Record<string, unknown>>;
     const cards: Card[] = cardRows
@@ -1657,7 +1729,7 @@ export class SummonSqliteStore {
           entityType: 'zone',
           entityId: zone.id,
           operation: 'upsert',
-          changedFields: ['title', 'tint', 'frame', 'minimized'],
+          changedFields: ['title', 'zoneDescription', 'tint', 'appearance', 'frame', 'minimized'],
           payloadJSON: JSON.stringify(zone),
           baseRev: this.getZoneServerRev(zone.id),
           clientTimestampMs: nowMs,
@@ -1756,29 +1828,47 @@ export class SummonSqliteStore {
     const nowMs = Date.now();
     this.stmt(`
         INSERT INTO zones (
-          id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
-          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)
+          id, profile_id, title, zone_description, tint, surface_style,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          expanded_frame_json, collapsed_frame_json,
+          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           title = excluded.title,
+          zone_description = excluded.zone_description,
           tint = excluded.tint,
+          surface_style = excluded.surface_style,
+          background_color_hex = excluded.background_color_hex,
+          foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
+          color_preset_id = excluded.color_preset_id,
           expanded_frame_json = excluded.expanded_frame_json,
           collapsed_frame_json = excluded.collapsed_frame_json,
           is_minimized = excluded.is_minimized,
           minimized_card_ids_json = excluded.minimized_card_ids_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `).run(
       zone.id,
       zone.profileId,
       zone.title,
+      zone.zoneDescription ?? '',
       zone.tint,
+      zone.surfaceStyle ?? 'frosted_blur',
+      zone.backgroundColorHex ?? null,
+      zone.foregroundColorHex ?? null,
+      zone.darkBackgroundColorHex ?? null,
+      zone.darkForegroundColorHex ?? null,
+      zone.colorPresetId ?? null,
       JSON.stringify(zone.expandedFrame),
       JSON.stringify(zone.collapsedFrame),
       zone.isMinimized ? 1 : 0,
       JSON.stringify(zone.minimizedCardIds ?? []),
       zone.zIndex,
+      JSON.stringify(zone._unknownFields ?? {}),
       Date.parse(zone.createdAt) || nowMs,
       Date.parse(zone.updatedAt) || nowMs
     );

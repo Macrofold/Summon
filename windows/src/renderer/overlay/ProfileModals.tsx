@@ -143,6 +143,7 @@ export const ProfileModals: React.FC = () => {
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
                           e.preventDefault();
+                          e.stopPropagation();
                           setRenamingId(null);
                         }
                       }}

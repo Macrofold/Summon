@@ -874,7 +874,7 @@ struct SummonAdvancedDisclosureWell<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-        VStack(alignment: .leading, spacing: isExpanded ? 10 : 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 isExpanded.toggle()
             } label: {
@@ -900,21 +900,112 @@ struct SummonAdvancedDisclosureWell<Content: View>: View {
                         .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
                         .foregroundStyle(theme.textTertiary)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             if isExpanded {
-                Divider().overlay(theme.border.opacity(0.75))
-                content()
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider().overlay(theme.border.opacity(0.75))
+                    content()
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(theme.subtleFill.opacity(0.65)))
         .overlay(
             shape.stroke(theme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
+    }
+}
+
+/// Full-row clickable accordion replacing macOS SwiftUI's tiny-arrow-only `DisclosureGroup`.
+/// Clicking anywhere across the entire header bar (including its outer padding) toggles expansion.
+struct SummonDisclosureSection<Label: View, Content: View>: View {
+    @Binding var isExpanded: Bool
+    var headerPadding: EdgeInsets = EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+    var contentPadding: EdgeInsets = EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0)
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12, height: 12)
+                    label()
+                    Spacer(minLength: 0)
+                }
+                .padding(headerPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                content()
+                    .padding(contentPadding)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension SummonDisclosureSection where Label == Text {
+    init(
+        _ title: String,
+        isExpanded: Binding<Bool>,
+        headerPadding: EdgeInsets = EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0),
+        contentPadding: EdgeInsets = EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0),
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self._isExpanded = isExpanded
+        self.headerPadding = headerPadding
+        self.contentPadding = contentPadding
+        self.content = content
+        self.label = { Text(title) }
+    }
+}
+
+/// Self-managed full-row clickable accordion when the parent doesn't need an external `isExpanded` binding.
+struct SummonCollapsibleSection<Content: View>: View {
+    let title: String
+    var headerPadding: EdgeInsets = EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+    var contentPadding: EdgeInsets = EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0)
+    @State private var isExpanded: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(
+        _ title: String,
+        initiallyExpanded: Bool = false,
+        headerPadding: EdgeInsets = EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0),
+        contentPadding: EdgeInsets = EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0),
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.headerPadding = headerPadding
+        self.contentPadding = contentPadding
+        self._isExpanded = State(initialValue: initiallyExpanded)
+        self.content = content
+    }
+
+    var body: some View {
+        SummonDisclosureSection(
+            title,
+            isExpanded: $isExpanded,
+            headerPadding: headerPadding,
+            contentPadding: contentPadding,
+            content: content
         )
     }
 }

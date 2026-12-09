@@ -362,7 +362,12 @@ struct AccountSettingsTabView: View {
     }
 
     private func advancedAndDangerZoneCard(includeSyncCacheReset: Bool) -> some View {
-        DisclosureGroup("Advanced & Danger Zone", isExpanded: $isAdvancedExpanded) {
+        SummonDisclosureSection(
+            "Advanced & Danger Zone",
+            isExpanded: $isAdvancedExpanded,
+            headerPadding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+            contentPadding: EdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14)
+        ) {
             VStack(alignment: .leading, spacing: 10) {
                 if includeSyncCacheReset {
                     HStack {
@@ -409,9 +414,7 @@ struct AccountSettingsTabView: View {
                     .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                 }
             }
-            .padding(.top, 10)
         }
-        .padding(14)
         .background(cardSurface())
     }
 

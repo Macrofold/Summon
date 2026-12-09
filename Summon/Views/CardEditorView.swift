@@ -22,247 +22,289 @@ struct CardEditorView: View {
 
     @Environment(\.resolvedTheme) private var theme
 
-    private var baseFrame: CGRect {
-        if let contextual = store.activeEditorAnchorFrame {
-            return GeometryAdapter.adaptedEditorFrame(
-                stored: contextual,
-                usableSize: store.usableCanvasSize
-            )
-        }
-        return GeometryAdapter.adaptedEditorFrame(
-            stored: store.settings.editorFrame?.cgRect,
-            usableSize: store.usableCanvasSize
-        )
-    }
-
     var body: some View {
         let scale = store.settings.readingTextScale
         let parents = store.directParents(of: card.id)
 
-        FloatingOverlayWindow(
+        CanvasElementEditorShell(
             store: store,
             surface: .cardEditor(card.id),
-            layerPriority: 40,
-            subOrder: store.floatingWindowZOrderIndex(for: .cardEditor(card.id)),
-            baseFrame: baseFrame,
+            headerTitle: "Edit Card",
+            accessibilityLabel: "Card editor for \(card.displayTitle)",
             minSize: CGSize(width: 420, height: 440),
-            elevation: 24,
-            margin: 12,
-            onCommitFrame: { finalFrame in
-                store.commitEditorFrame(finalFrame)
+            deleteLabel: "Delete Card",
+            onDelete: {
+                store.requestDeleteCard(cardId: card.id)
             },
-            header: {
-                // Header: Back, status, History, Sync pill, Close (§7.1) — entire bar is draggable!
-                editorHeader(scale: scale)
+            leadingHeader: {
+                if let lastHistory = store.editorBackStack.last,
+                   let prevCard = store.card(by: lastHistory.cardId) {
+                    Button {
+                        store.navigateEditorBack()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Back")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .adaptiveGlassControl(cornerRadius: 7)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Return to “\(prevCard.displayTitle)”")
+                    .accessibilityLabel("Back to \(prevCard.displayTitle)")
+                }
+            },
+            typeBadge: {
+                InspectorTypeBadgePill(
+                    label: card.cardType.displayName,
+                    tooltipTitle: "Card type is fixed",
+                    tooltipSubtitle: "Create a new card to choose a different type"
+                ) {
+                    LumenCardTypeIcon(cardType: card.cardType, size: 11.5)
+                }
+            },
+            trailingHeader: {
+                // History icon button (with amber conflict badge when unreviewed conflict backup exists) + Sync pill
+                Button {
+                    store.historyModalCardId = card.id
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 26, height: 26)
+                            .adaptiveGlassControl(cornerRadius: 7)
+                        if store.unreviewedConflictCardIds.contains(card.id) {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6, height: 6)
+                                .offset(x: -1, y: 1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Version History", subtitle: "Compare or restore previous versions of this card")
+                .accessibilityLabel("Version History for \(card.displayTitle)")
+
+                if store.accountUIState != .signedOut {
+                    let isSynced = store.isCardEffectivelySynced(card)
+                    HStack(spacing: 4) {
+                        Image(systemName: isSynced ? "icloud" : "icloud.slash")
+                            .font(.system(size: 10, weight: .medium))
+                        Text(isSynced ? "Cloud Sync" : "Local Only")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(isSynced ? theme.textSecondary : .orange)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(theme.subtleFill))
+                    .summonTooltip(
+                        isSynced ? "Sync to the cloud (On)" : "Sync to the cloud (Off)",
+                        subtitle: isSynced ? "Changes sync across your signed-in devices" : "Stored locally on this Mac only"
+                    )
+                }
+            },
+            banners: {
+                // Dismissible Conflict Backup banner when an unreviewed offline conflict exists on this card
+                if store.unreviewedConflictCardIds.contains(card.id) {
+                    CardConflictBannerView(
+                        deviceName: store.conflictDeviceNameByCardId[card.id] ?? "another computer",
+                        onCompare: {
+                            store.historyModalCardId = card.id
+                        },
+                        onDismiss: {
+                            store.dismissConflictBanner(for: card.id)
+                        }
+                    )
+                    Divider().opacity(0.4)
+                }
+
+                // Compact Local-Only cross-boundary reference strip when a synced Snippet references a Local-Only card on another machine
+                let missingLocalHints = (store.crossBoundaryHintsByCardId[card.id] ?? []).filter {
+                    store.card(by: $0.targetCardId) == nil
+                }
+                if !missingLocalHints.isEmpty {
+                    CrossBoundaryHintsStripView(hints: missingLocalHints)
+                    Divider().opacity(0.4)
+                }
             },
             content: {
-                VStack(spacing: 0) {
-                    Divider()
-                        .opacity(theme.isDark ? 0.5 : 0.7)
+                // 1 & 2. Shared Title + Description fields (§7.1, §7.2)
+                ElementIdentityFieldsSection(
+                    titleLabel: "Title (optional)",
+                    titlePlaceholder: "Optional title (defaults to \(card.cardType.displayName) in lists)",
+                    titleTrailingHint: (card.labelMode == .text && card.title.count > 32)
+                        ? "Canvas shows first 32 characters; full title is searchable"
+                        : nil,
+                    descriptionLabel: "Description (optional)",
+                    descriptionPlaceholder: "Shown on card hover, master list, and embedded references…",
+                    scale: scale,
+                    titleInput: $titleInput,
+                    descriptionInput: $descriptionInput,
+                    onTitleChanged: { newValue in
+                        guard !isHydrating else { return }
+                        store.updateCardTitle(cardId: card.id, rawInput: newValue)
+                    },
+                    onDescriptionChanged: { newValue in
+                        guard !isHydrating else { return }
+                        store.updateCardDescription(cardId: card.id, description: newValue)
+                    }
+                )
 
-                    // Dismissible Conflict Backup banner when an unreviewed offline conflict exists on this card
-                    if store.unreviewedConflictCardIds.contains(card.id) {
-                        CardConflictBannerView(
-                            deviceName: store.conflictDeviceNameByCardId[card.id] ?? "another computer",
-                            onCompare: {
-                                store.historyModalCardId = card.id
-                            },
-                            onDismiss: {
-                                store.dismissConflictBanner(for: card.id)
+                // 3. Card-Type-Specific Body (Immutable once created)
+                switch card.cardType {
+                case .snippet:
+                    contentEditorSection(scale: scale)
+                        .zIndex(store.isAtPickerOpen ? 50 : 0)
+                    usedBySection(parents: parents, scale: scale)
+
+                case .terminal:
+                    terminalConfigurationSection(scale: scale)
+
+                case .browser:
+                    browserConfigurationSection(scale: scale)
+
+                case .aiTask:
+                    AITaskEditorSectionView(card: card, store: store)
+                        .zIndex(store.isAtPickerOpen ? 50 : 0)
+                    usedBySection(parents: parents, scale: scale)
+
+                case .aiChat:
+                    AIChatEditorSectionView(card: card, store: store)
+
+                case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
+                    WorkbenchCardEditorSectionView(card: card, store: store)
+                    if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
+                        usedBySection(parents: parents, scale: scale)
+                    }
+                }
+
+                // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
+                appearanceSection(scale: scale)
+
+                // 5.5 Dynamic Placeholders & Presets + Cloud Sync in Lumen hairline / dashed advanced well
+                let supportsPlaceholders = card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .aiChat || card.cardType == .macro
+                if supportsPlaceholders {
+                    if card.cardType != .macro {
+                        HStack {
+                            SummonMonoEyebrow(text: "Dynamic Variables & Presets")
+                            Spacer()
+                            if !card.presets.isEmpty {
+                                SummonTagPill(text: "\(card.presets.count) presets")
                             }
+                            Menu {
+                                Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
+                                Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
+                                Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
+                                Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
+                                Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
+                                Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
+                                Divider()
+                                Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
+                                Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
+                                Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
+                                Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
+                                if card.cardType == .terminal {
+                                    Divider()
+                                    Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
+                                }
+                                if card.cardType == .browser || card.cardType == .launcher {
+                                    Divider()
+                                    Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("Insert {{…}}")
+                                        .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                }
+                                .foregroundStyle(theme.iconAccent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                        .fill(theme.panelSurface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                        .stroke(theme.iconAccent.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                                )
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                .fill(theme.subtleFill)
                         )
-                        Divider().opacity(0.4)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                .strokeBorder(theme.border, lineWidth: 1)
+                        )
                     }
+                }
 
-                    // Compact Local-Only cross-boundary reference strip when a synced Snippet references a Local-Only card on another machine
-                    let missingLocalHints = (store.crossBoundaryHintsByCardId[card.id] ?? []).filter {
-                        store.card(by: $0.targetCardId) == nil
-                    }
-                    if !missingLocalHints.isEmpty {
-                        CrossBoundaryHintsStripView(hints: missingLocalHints)
-                        Divider().opacity(0.4)
-                    }
-
-                    // Scrollable editor body
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            // 1. Canonical Title field (present in every label mode §7.1, §7.2)
-                            titleFieldSection(scale: scale)
-
-                            // 2. Optional multiline description field (§7.1)
-                            descriptionFieldSection(scale: scale)
-
-                            // 3. Card-Type-Specific Body (Immutable once created)
-                            switch card.cardType {
-                            case .snippet:
-                                contentEditorSection(scale: scale)
-                                usedBySection(parents: parents, scale: scale)
-
-                            case .terminal:
-                                terminalConfigurationSection(scale: scale)
-
-                            case .browser:
-                                browserConfigurationSection(scale: scale)
-
-                            case .aiTask:
-                                AITaskEditorSectionView(card: card, store: store)
-                                usedBySection(parents: parents, scale: scale)
-
-                            case .aiChat:
-                                AIChatEditorSectionView(card: card, store: store)
-
-                            case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
-                                WorkbenchCardEditorSectionView(card: card, store: store)
-                                if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
-                                    usedBySection(parents: parents, scale: scale)
-                                }
+                // 6. Advanced Options (Placeholders behavior & Cloud Sync) in Lumen dashed well (collapsed by default)
+                let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
+                SummonAdvancedDisclosureWell(
+                    title: "Advanced · Placeholders & Cloud Sync",
+                    subtitle: workspaceSynced
+                        ? (store.isCardSyncEnabled(card.id) ? "Cloud Sync on" : "Local only")
+                        : "Cloud Sync off for profile",
+                    initiallyExpanded: false
+                ) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        if supportsPlaceholders {
+                            Toggle(isOn: Binding(
+                                get: { store.isRememberLastUsedEnabled(for: card) },
+                                set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
+                            )) {
+                                Text("Remember last used placeholder values on this Mac")
+                                    .font(AppTypography.bodyMedium(scale, traits: theme.traits))
                             }
+                            .toggleStyle(.switch)
 
-                            // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
-                            appearanceSection(scale: scale)
-
-                            // 5.5 Dynamic Placeholders & Presets + Cloud Sync in Lumen hairline / dashed advanced well
-                            let supportsPlaceholders = card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .aiChat || card.cardType == .macro
-                            if supportsPlaceholders {
-                                if card.cardType != .macro {
-                                    HStack {
-                                        SummonMonoEyebrow(text: "Dynamic Variables & Presets")
-                                        Spacer()
-                                        if !card.presets.isEmpty {
-                                            SummonTagPill(text: "\(card.presets.count) presets")
-                                        }
-                                        Menu {
-                                            Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
-                                            Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
-                                            Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
-                                            Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
-                                            Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
-                                            Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
-                                            Divider()
-                                            Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
-                                            Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
-                                            Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
-                                            Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
-                                            if card.cardType == .terminal {
-                                                Divider()
-                                                Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
-                                            }
-                                            if card.cardType == .browser || card.cardType == .launcher {
-                                                Divider()
-                                                Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
-                                            }
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Text("Insert {{…}}")
-                                                    .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
-                                                Image(systemName: "chevron.down")
-                                                    .font(.system(size: 8.5, weight: .semibold))
-                                            }
-                                            .foregroundStyle(theme.iconAccent)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
-                                                    .fill(theme.panelSurface)
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
-                                                    .stroke(theme.iconAccent.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
-                                            )
-                                        }
-                                        .menuStyle(.borderlessButton)
-                                        .menuIndicator(.hidden)
-                                        .fixedSize()
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-                                            .fill(theme.subtleFill)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
-                                            .strokeBorder(theme.border, lineWidth: 1)
-                                    )
-                                }
+                            Toggle(isOn: Binding(
+                                get: { store.isPlaceholdersDisabled(for: card) },
+                                set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
+                            )) {
+                                Text("Disable {{…}} placeholders on this card")
+                                    .font(AppTypography.bodyMedium(scale, traits: theme.traits))
                             }
-
-                            // 6. Advanced Options (Placeholders behavior & Cloud Sync) in Lumen dashed well (collapsed by default)
-                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
-                            SummonAdvancedDisclosureWell(
-                                title: "Advanced · Placeholders & Cloud Sync",
-                                subtitle: workspaceSynced
-                                    ? (store.isCardSyncEnabled(card.id) ? "Cloud Sync on" : "Local only")
-                                    : "Cloud Sync off for profile",
-                                initiallyExpanded: false
-                            ) {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    if supportsPlaceholders {
-                                        Toggle(isOn: Binding(
-                                            get: { store.isRememberLastUsedEnabled(for: card) },
-                                            set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
-                                        )) {
-                                            Text("Remember last used placeholder values on this Mac")
-                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
-                                        }
-                                        .toggleStyle(.switch)
-
-                                        Toggle(isOn: Binding(
-                                            get: { store.isPlaceholdersDisabled(for: card) },
-                                            set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
-                                        )) {
-                                            Text("Disable {{…}} placeholders on this card")
-                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
-                                        }
-                                        .toggleStyle(.switch)
-
-                                        Divider().overlay(theme.border)
-                                    }
-
-                                    Toggle(isOn: Binding(
-                                        get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
-                                        set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
-                                    )) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Sync this card to the cloud")
-                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
-                                            Text(workspaceSynced
-                                                 ? "Included in Cloud Sync across your devices."
-                                                 : "Cloud sync is off for this profile.")
-                                                .font(LumenFontRegistry.uiFont(size: 11 * scale.multiplier))
-                                                .foregroundStyle(theme.textSecondary)
-                                        }
-                                    }
-                                    .toggleStyle(.switch)
-                                    .disabled(!workspaceSynced)
-                                }
-                            }
+                            .toggleStyle(.switch)
 
                             Divider().overlay(theme.border)
+                        }
 
-                            // 7. Delete card action (§7.1, §13.2)
-                            HStack {
-                                Button(role: .destructive) {
-                                    store.requestDeleteCard(cardId: card.id)
-                                } label: {
-                                    Label("Delete Card", systemImage: "trash")
-                                }
-                                .buttonStyle(SummonDestructiveButtonStyle(compact: true))
-
-                                Spacer()
-
-                                if card.cardType == .snippet || card.cardType == .scratchpad || card.cardType == .aiTask {
-                                    TokenMetricsFooterView(card: card, store: store)
-                                }
-
-                                Text("SAVES AUTOMATICALLY")
-                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                                    .tracking(0.5)
-                                    .foregroundStyle(theme.textTertiary)
+                        Toggle(isOn: Binding(
+                            get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
+                            set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sync this card to the cloud")
+                                    .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                                Text(workspaceSynced
+                                     ? "Included in Cloud Sync across your devices."
+                                     : "Cloud sync is off for this profile.")
+                                    .font(LumenFontRegistry.uiFont(size: 11 * scale.multiplier))
+                                    .foregroundStyle(theme.textSecondary)
                             }
                         }
-                        .padding(16)
+                        .toggleStyle(.switch)
+                        .disabled(!workspaceSynced)
                     }
+                }
+            },
+            footerMetrics: {
+                if card.cardType == .snippet || card.cardType == .scratchpad || card.cardType == .aiTask {
+                    TokenMetricsFooterView(card: card, store: store)
                 }
             }
         )
@@ -282,210 +324,6 @@ struct CardEditorView: View {
             if !isOpen && mentionSession.isOpen {
                 activeTextView?.closeMentionPicker()
             }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Card editor for \(card.displayTitle)")
-    }
-
-    // MARK: - Header
-
-    @ViewBuilder
-    private func editorHeader(scale: ReadingTextScale) -> some View {
-        HStack(spacing: 8) {
-            if let lastHistory = store.editorBackStack.last,
-               let prevCard = store.card(by: lastHistory.cardId) {
-            Button {
-                store.navigateEditorBack()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("Back")
-                        .font(.system(size: 12.5, weight: .medium))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .adaptiveGlassControl(cornerRadius: 7)
-            }
-            .buttonStyle(.plain)
-            .summonTooltip("Return to “\(prevCard.displayTitle)”")
-            .accessibilityLabel("Back to \(prevCard.displayTitle)")
-            }
-
-            // Draggable header label + immutable Lumen Card Type tag (entire header bar is draggable via FloatingOverlayWindow!)
-            HStack(spacing: 8) {
-                Text("Edit Card")
-                    .font(AppTypography.title(scale, traits: theme.traits))
-                    .foregroundStyle(theme.textPrimary)
-
-                HStack(spacing: 4) {
-                    LumenCardTypeIcon(cardType: card.cardType, size: 11.5)
-                    Text(card.cardType.displayName.uppercased())
-                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                        .tracking(0.5)
-                }
-                .foregroundStyle(theme.iconAccent)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(
-                    RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                        .fill(theme.iconAccent.opacity(theme.isDark ? 0.16 : 0.10))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                        .strokeBorder(theme.iconAccent.opacity(0.32), lineWidth: 1)
-                )
-                .summonTooltip("Card type is fixed", subtitle: "Create a new card to choose a different type")
-
-                // Honest persistence status indicator (§7.2: never claims saved when persistence failed!)
-                if store.persistenceError != nil {
-                    Button {
-                        store.retrySave()
-                    } label: {
-                        Label("Unsaved — Retry", systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.orange.opacity(0.14)))
-                    }
-                    .buttonStyle(.plain)
-                } else if store.isSaving || store.hasUnsavedChanges {
-                    Text("Saving…")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Saved")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                }
-
-                Spacer()
-            }
-
-            // History icon button (with amber conflict badge when unreviewed conflict backup exists) + Sync pill
-            Button {
-                store.historyModalCardId = card.id
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 26, height: 26)
-                        .adaptiveGlassControl(cornerRadius: 7)
-                    if store.unreviewedConflictCardIds.contains(card.id) {
-                        Circle()
-                            .fill(Color.orange)
-                            .frame(width: 6, height: 6)
-                            .offset(x: -1, y: 1)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .summonTooltip("Version History", subtitle: "Compare or restore previous versions of this card")
-            .accessibilityLabel("Version History for \(card.displayTitle)")
-
-            if store.accountUIState != .signedOut {
-                let isSynced = store.isCardEffectivelySynced(card)
-                HStack(spacing: 4) {
-                    Image(systemName: isSynced ? "icloud" : "icloud.slash")
-                        .font(.system(size: 10, weight: .medium))
-                    Text(isSynced ? "Cloud Sync" : "Local Only")
-                        .font(.system(size: 10.5, weight: .medium))
-                }
-                .foregroundStyle(isSynced ? theme.textSecondary : .orange)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(theme.subtleFill))
-                .summonTooltip(
-                    isSynced ? "Sync to the cloud (On)" : "Sync to the cloud (Off)",
-                    subtitle: isSynced ? "Changes sync across your signed-in devices" : "Stored locally on this Mac only"
-                )
-            }
-
-            Button {
-                store.closeEditor()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        Circle().fill(Color.primary.opacity(0.06))
-                    )
-            }
-            .buttonStyle(.plain)
-            .summonTooltip("Close editor (Esc or ⌘W)")
-            .accessibilityLabel("Close editor")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-
-    // MARK: - Title & Description
-
-    @ViewBuilder
-    private func titleFieldSection(scale: ReadingTextScale) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("Title (optional)")
-                    .font(AppTypography.caption(scale))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if card.labelMode == .text && card.title.count > 32 {
-                    Text("Canvas shows first 32 characters; full title is searchable")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            TextField("Optional title (defaults to \(card.cardType.displayName) in lists)", text: $titleInput)
-                .textFieldStyle(.plain)
-                .font(AppTypography.title(scale, traits: theme.traits))
-                .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                        .fill(theme.inputBackground)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                        .strokeBorder(theme.border, lineWidth: 1)
-                )
-                .onChange(of: titleInput) { _, newValue in
-                    guard !isHydrating else { return }
-                    store.updateCardTitle(cardId: card.id, rawInput: newValue)
-                }
-        }
-    }
-
-    @ViewBuilder
-    private func descriptionFieldSection(scale: ReadingTextScale) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Description (optional)")
-                .font(AppTypography.caption(scale))
-                .foregroundStyle(.secondary)
-
-            TextField("Shown on card hover, master list, and embedded references…", text: $descriptionInput, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(AppTypography.body(scale, traits: theme.traits))
-                .foregroundStyle(theme.textPrimary)
-                .lineLimit(2...4)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                        .fill(theme.inputBackground)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                        .strokeBorder(theme.border, lineWidth: 1)
-                )
-                .onChange(of: descriptionInput) { _, newValue in
-                    guard !isHydrating else { return }
-                    store.updateCardDescription(cardId: card.id, description: newValue)
-                }
         }
     }
 
@@ -543,7 +381,10 @@ struct CardEditorView: View {
 
                 // Anchored scrollable `@` typeahead picker (§8.1, §8.2)
                 if mentionSession.isOpen {
-                    let editorW = baseFrame.width
+                    let editorW = GeometryAdapter.adaptedEditorFrame(
+                        stored: store.activeEditorAnchorFrame ?? store.settings.editorFrame?.cgRect,
+                        usableSize: store.usableCanvasSize
+                    ).width
                     let anchorX = min(max(8, mentionSession.caretAnchorRect.minX), max(8, editorW - 376))
                     let anchorY = min(mentionSession.caretAnchorRect.maxY + 4, 150)
 
@@ -847,12 +688,12 @@ struct CardEditorView: View {
         let activeFgHex = isEditingDark ? darkColors.foregroundHex : lightColors.foregroundHex
         let fgColor = ColorPalette.color(fromHex: activeFgHex)
         let bgColor = ColorPalette.color(fromHex: activeBgHex)
-        let contrastRatio = ColorPalette.contrastRatio(
-            foregroundHex: activeFgHex,
-            backgroundHex: activeBgHex
-        )
 
-        DisclosureGroup(isExpanded: $isAppearanceExpanded) {
+        SummonDisclosureSection(
+            isExpanded: $isAppearanceExpanded,
+            headerPadding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
+            contentPadding: EdgeInsets(top: 0, leading: 12, bottom: 12, trailing: 12)
+        ) {
             VStack(alignment: .leading, spacing: 12) {
                 // Visual media selector (Title + optional Icon or Image) + Show Title toggle + live tile preview
                 HStack(alignment: .center, spacing: 12) {
@@ -904,174 +745,32 @@ struct CardEditorView: View {
 
                 Divider()
 
-                // Curated named color presets (each preset pairs tuned Light + Dark colors) (§6.4)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Color Presets")
-                            .font(AppTypography.caption(scale))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Picker("Color Mode", selection: Binding(
-                            get: { editingColorMode ?? (theme.isDark ? .dark : .light) },
-                            set: { editingColorMode = $0 }
-                        )) {
-                            Label("Light", systemImage: "sun.max").tag(ColorScheme.light)
-                            Label("Dark", systemImage: "moon").tag(ColorScheme.dark)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 146)
-                        .summonTooltip(
-                            "Customize Light & Dark colors",
-                            subtitle: "Presets set both modes automatically; toggle here to fine-tune each mode"
-                        )
+                // Shared Light/Dark color presets, theme palette, custom swatches & WCAG contrast check
+                ElementColorAppearanceSection(
+                    appearance: card.surfaceColors,
+                    editingColorMode: $editingColorMode,
+                    scale: scale,
+                    onApplyPreset: { preset in
+                        store.applyColorPreset(cardId: card.id, preset: preset)
+                    },
+                    onSetLightBackground: { hex in
+                        store.setCardBackgroundColor(cardId: card.id, hex: hex)
+                    },
+                    onSetLightForeground: { hex in
+                        store.setCardForegroundColor(cardId: card.id, hex: hex)
+                    },
+                    onSetDarkBackground: { hex in
+                        store.setCardDarkBackgroundColor(cardId: card.id, hex: hex)
+                    },
+                    onSetDarkForeground: { hex in
+                        store.setCardDarkForegroundColor(cardId: card.id, hex: hex)
                     }
-
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                        ForEach(ColorPalette.allPresetsWithDefault) { preset in
-                            let isSelected = (card.colorPresetId == preset.id)
-                            let chipBgHex: String = {
-                                if preset.id == ColorPalette.themeDefault.id {
-                                    return isEditingDark ? theme.defaultDarkCardBackgroundHex : theme.defaultLightCardBackgroundHex
-                                }
-                                return preset.backgroundHex(isDark: isEditingDark)
-                            }()
-                            let chipFgHex: String = {
-                                if preset.id == ColorPalette.themeDefault.id {
-                                    return isEditingDark ? theme.defaultDarkCardForegroundHex : theme.defaultLightCardForegroundHex
-                                }
-                                return preset.foregroundHex(isDark: isEditingDark)
-                            }()
-                            let chipBg = ColorPalette.color(fromHex: chipBgHex)
-                            let chipFg = ColorPalette.color(fromHex: chipFgHex)
-
-                            Button {
-                                store.applyColorPreset(cardId: card.id, preset: preset)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(chipFg)
-                                        .frame(width: 8, height: 8)
-                                    Text(preset.name)
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(chipFg)
-                                        .lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 6)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(chipBg)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .strokeBorder(
-                                            isSelected ? theme.accent : Color.primary.opacity(0.14),
-                                            lineWidth: isSelected ? 2 : 0.8
-                                        )
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(preset.name) color preset")
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        }
-                    }
-                    // Active Theme's curated 4-card palette for optional harmony
-                    if theme.theme.id != ThemeCatalog.defaultThemeId {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("\(theme.theme.name) Palette")
-                                .font(AppTypography.caption(scale))
-                                .foregroundStyle(theme.textSecondary)
-
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                                ForEach(theme.theme.cardPresets) { preset in
-                                    let isSelected = card.colorPresetId != ColorPalette.themeDefault.id
-                                        && ColorPalette.normalizeHex(card.backgroundColorHex) == ColorPalette.normalizeHex(preset.backgroundHex)
-                                        && ColorPalette.normalizeHex(card.foregroundColorHex) == ColorPalette.normalizeHex(preset.foregroundHex)
-                                    let chipBg = preset.backgroundColor(isDark: isEditingDark)
-                                    let chipFg = preset.foregroundColor(isDark: isEditingDark)
-                                    Button {
-                                        store.applyColorPreset(cardId: card.id, preset: preset)
-                                    } label: {
-                                        HStack(spacing: 5) {
-                                            Circle()
-                                                .fill(chipFg)
-                                                .frame(width: 9, height: 9)
-                                            Text(preset.name)
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(chipFg)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 6)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .fill(chipBg)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .strokeBorder(
-                                                    isSelected ? theme.accent : Color.primary.opacity(0.14),
-                                                    lineWidth: isSelected ? 2 : 0.8
-                                                )
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("\(theme.theme.name) \(preset.name) color preset")
-                                }
-                            }
-                        }
-                        .padding(.top, 4)
-                    }
-                }
-
-                // Independent Background & Foreground swatches + native custom-color pickers for Light & Dark modes (§6.4)
-                VStack(alignment: .leading, spacing: 8) {
-                    ColorSwatchRowView(
-                        label: isEditingDark ? "Dark Background" : "Light Background",
-                        swatches: isEditingDark ? ColorPalette.darkBackgroundSwatches : ColorPalette.backgroundSwatches,
-                        selectedHex: activeBgHex,
-                        onSelectHex: { hex in
-                            if isEditingDark {
-                                store.setCardDarkBackgroundColor(cardId: card.id, hex: hex)
-                            } else {
-                                store.setCardBackgroundColor(cardId: card.id, hex: hex)
-                            }
-                        }
-                    )
-
-                    ColorSwatchRowView(
-                        label: isEditingDark ? "Dark Text" : "Light Text",
-                        swatches: ColorPalette.foregroundSwatches,
-                        selectedHex: activeFgHex,
-                        onSelectHex: { hex in
-                            if isEditingDark {
-                                store.setCardDarkForegroundColor(cardId: card.id, hex: hex)
-                            } else {
-                                store.setCardForegroundColor(cardId: card.id, hex: hex)
-                            }
-                        }
-                    )
-
-                    // Subtle contrast indication without silently overriding (§6.4)
-                    if contrastRatio < 4.5 {
-                        Label(
-                            String(format: "Low contrast in %@ mode (%.1f:1) — text and monochrome icons may be harder to read", isEditingDark ? "Dark" : "Light", contrastRatio),
-                            systemImage: "circle.lefthalf.filled"
-                        )
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.orange)
-                    }
-                }
+                )
             }
-            .padding(.top, 10)
         } label: {
             Text("Appearance")
                 .font(AppTypography.bodyMedium(scale))
         }
-        .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.035))
@@ -1286,44 +985,41 @@ struct CardEditorView: View {
 
     @ViewBuilder
     private func usedBySection(parents: [BacklinkEntry], scale: ReadingTextScale) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Used by")
-                    .font(AppTypography.bodyMedium(scale))
-                if !parents.isEmpty {
-                    Text("\(parents.count)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        InspectorSectionWell {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Used by")
+                        .font(AppTypography.bodyMedium(scale))
+                    if !parents.isEmpty {
+                        Text("\(parents.count)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    }
+                    Spacer()
                 }
-                Spacer()
-            }
 
-            if parents.isEmpty {
-                Text("Not used by another card")
-                    .font(AppTypography.secondary(scale))
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 4)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(parents) { entry in
-                            BacklinkRowView(entry: entry, store: store) {
-                                store.openEditor(for: entry.parentCard.id, pushCurrentToBackStack: true)
+                if parents.isEmpty {
+                    Text("Not used by another card")
+                        .font(AppTypography.secondary(scale))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(parents) { entry in
+                                BacklinkRowView(entry: entry, store: store) {
+                                    store.openEditor(for: entry.parentCard.id, pushCurrentToBackStack: true)
+                                }
                             }
                         }
                     }
+                    .frame(maxHeight: 140)
                 }
-                .frame(maxHeight: 140)
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
-        )
     }
 
     // MARK: - Label Mode & Image Import Helpers (§6.5)

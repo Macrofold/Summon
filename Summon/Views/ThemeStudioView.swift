@@ -43,6 +43,8 @@ struct ThemeStudioView: View {
     @State private var editingColorSchemeTab: ColorScheme = .light
     @State private var nameSheetMode: NameSheetMode?
     @State private var justSavedBanner: Bool = false
+    @State private var hoveredBlurStyle: BackdropBlurStyle? = nil
+    @State private var isHoveringMyThemesRow: Bool = false
 
     @Environment(\.resolvedTheme) private var resolvedTheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -396,36 +398,52 @@ struct ThemeStudioView: View {
                     }
                 }
 
-                // Quick link card into My Themes / Theme Library
-                groupedCard(padding: compact ? 11 : 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "star.square.on.square.fill")
-                            .font(.system(size: compact ? 15 : 18))
-                            .foregroundStyle(resolvedTheme.accent)
-                            .frame(width: 24)
+                // Quick link card into My Themes / Theme Library (entire card is clickable)
+                Button {
+                    browserSource = store.settings.customThemes.isEmpty ? .library : .myThemes
+                    setRoute(.browse)
+                } label: {
+                    groupedCard(padding: compact ? 11 : 14) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "star.square.on.square.fill")
+                                .font(.system(size: compact ? 15 : 18))
+                                .foregroundStyle(resolvedTheme.accent)
+                                .frame(width: 24)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("My Themes")
-                                .font(.system(size: compact ? 12 : 13, weight: .semibold))
-                                .foregroundStyle(resolvedTheme.textPrimary)
-                            Text(
-                                store.settings.customThemes.isEmpty
-                                    ? "Edit any theme and save it to build your collection."
-                                    : "\(store.settings.customThemes.count) custom saved · \(ThemeCatalog.allThemes.count) built-in"
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("My Themes")
+                                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                                    .foregroundStyle(resolvedTheme.textPrimary)
+                                Text(
+                                    store.settings.customThemes.isEmpty
+                                        ? "Edit any theme and save it to build your collection."
+                                        : "\(store.settings.customThemes.count) custom saved · \(ThemeCatalog.allThemes.count) built-in"
+                                )
+                                .font(.system(size: compact ? 10.5 : 11.5))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                            }
+
+                            Spacer()
+
+                            HStack(spacing: 4) {
+                                Text(store.settings.customThemes.isEmpty ? "Browse" : "View")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(isHoveringMyThemesRow ? resolvedTheme.accent : resolvedTheme.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                    .fill(isHoveringMyThemesRow ? resolvedTheme.accent.opacity(0.12) : resolvedTheme.subtleFill)
                             )
-                            .font(.system(size: compact ? 10.5 : 11.5))
-                            .foregroundStyle(resolvedTheme.textSecondary)
                         }
-
-                        Spacer()
-
-                        Button(store.settings.customThemes.isEmpty ? "Browse" : "View") {
-                            browserSource = store.settings.customThemes.isEmpty ? .library : .myThemes
-                            setRoute(.browse)
-                        }
-                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     }
+                    .contentShape(RoundedRectangle(cornerRadius: max(10, resolvedTheme.traits.cardCornerRadius), style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .onHover { isHoveringMyThemesRow = $0 }
             }
             .padding(.vertical, 2)
     }
@@ -558,6 +576,7 @@ struct ThemeStudioView: View {
                                 ) {
                                     ForEach(BackdropBlurStyle.allCases) { style in
                                         let selected = (profileTheme.backdropBlurStyle == style)
+                                        let hovered = (hoveredBlurStyle == style)
                                         Button {
                                             store.updateBackdropBlurStyle(style)
                                         } label: {
@@ -574,14 +593,18 @@ struct ThemeStudioView: View {
                                             .padding(.vertical, compact ? 5.5 : 6)
                                             .background(
                                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .fill(selected ? resolvedTheme.accent : resolvedTheme.panelSurface.opacity(0.9))
+                                                    .fill(selected ? resolvedTheme.accent : (hovered ? resolvedTheme.subtleFill : resolvedTheme.panelSurface.opacity(0.9)))
                                             )
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .strokeBorder(selected ? Color.clear : resolvedTheme.border.opacity(0.8), lineWidth: 0.8)
+                                                    .strokeBorder(selected ? Color.clear : (hovered ? resolvedTheme.accent.opacity(0.45) : resolvedTheme.border.opacity(0.8)), lineWidth: 0.8)
                                             )
+                                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         }
                                         .buttonStyle(.plain)
+                                        .onHover { isOver in
+                                            if isOver { hoveredBlurStyle = style } else if hoveredBlurStyle == style { hoveredBlurStyle = nil }
+                                        }
                                         .summonTooltip(style.displayName, subtitle: style.detailedDescription, tags: style.tags)
                                         .accessibilityLabel("\(style.displayName). \(style.detailedDescription)")
                                         .accessibilityAddTraits(selected ? .isSelected : [])

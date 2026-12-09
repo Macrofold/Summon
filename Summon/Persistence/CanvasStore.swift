@@ -3,6 +3,22 @@ import CoreGraphics
 import Observation
 import AppKit
 
+public struct OverlaySafeInsets: Equatable, Sendable {
+    public var top: CGFloat
+    public var leading: CGFloat
+    public var bottom: CGFloat
+    public var trailing: CGFloat
+
+    public init(top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0) {
+        self.top = top
+        self.leading = leading
+        self.bottom = bottom
+        self.trailing = trailing
+    }
+
+    public static let zero = OverlaySafeInsets()
+}
+
 public enum OverlayFocusedSurface: Equatable, Hashable, Sendable {
     case none
     case zone(UUID)
@@ -11,6 +27,7 @@ public enum OverlayFocusedSurface: Equatable, Hashable, Sendable {
     case expandedBrowser(UUID)
     case expandedTerminal(UUID)
     case cardEditor(UUID)
+    case zoneEditor(UUID)
     case aiTaskWindow(UUID)
     case aiChatWindow(UUID)
     case modal
@@ -280,6 +297,7 @@ public final class CanvasStore {
     public var isOverlayVisible: Bool = false
     public private(set) var currentInvocationToken: UUID = UUID()
     public var usableCanvasSize: CGSize = CGSize(width: 1440, height: 900)
+    public var overlaySafeInsets: OverlaySafeInsets = .zero
     public var isPresentingAuxiliaryModal: Bool = false
     @ObservationIgnored private var auxiliaryModalDepth: Int = 0
 
@@ -295,8 +313,42 @@ public final class CanvasStore {
         isPresentingAuxiliaryModal = auxiliaryModalDepth > 0
     }
 
-    // Editor & Back Stack (§7.1, §7.2)
-    public var editingCardId: UUID?
+    // Unified Canvas Element Inspector & Back Stack (§7.1, §7.2)
+    public var editingTarget: CanvasEditorTarget? = nil
+
+    /// Compatibility facade over `editingTarget` for callers inspecting or clearing the active Card Editor.
+    public var editingCardId: UUID? {
+        get {
+            if case .card(let id) = editingTarget { return id }
+            return nil
+        }
+        set {
+            if let id = newValue {
+                editingTarget = .card(id)
+            } else if case .card = editingTarget {
+                editingTarget = nil
+            }
+        }
+    }
+
+    /// Active Spatial Zone currently open in the unified Canvas Element Inspector.
+    public var editingZoneId: UUID? {
+        get {
+            if case .zone(let id) = editingTarget { return id }
+            return nil
+        }
+        set {
+            if let id = newValue {
+                editingTarget = .zone(id)
+            } else if case .zone = editingTarget {
+                editingTarget = nil
+            }
+        }
+    }
+
+    /// True whenever the unified Canvas Element Inspector is open for any element (Card, Spatial Zone, etc.).
+    public var hasActiveEditor: Bool { editingTarget != nil }
+
     public var activeEditorAnchorFrame: CGRect?
     public var editorBackStack: [EditorHistoryEntry] = []
     public var currentEditorCaretLocation: Int = 0
@@ -388,6 +440,7 @@ public final class CanvasStore {
     @ObservationIgnored public var onPinCard: ((UUID) -> Void)?
     @ObservationIgnored public var onUnpinCard: ((UUID) -> Void)?
     @ObservationIgnored public var onUnpinAllCards: (() -> Void)?
+    @ObservationIgnored public var onSyncPinnedWindowLevel: ((Bool) -> Void)?
     @ObservationIgnored public var onFadeOverlayForFileDrag: (() -> Void)?
     @ObservationIgnored public var onFinishOverlayFileDrag: ((Bool) -> Void)?
     @ObservationIgnored public var onDismissOverlayForLaunch: (() -> Void)?
@@ -412,7 +465,7 @@ public final class CanvasStore {
     public var shouldShowFirstRunOnboarding: Bool {
         !settings.hasCompletedOnboarding
             && cardsById.isEmpty
-            && editingCardId == nil
+            && editingTarget == nil
             && pendingExternalImportPayload == nil
             && !isNewCardTypePickerOpen
     }
@@ -639,6 +692,11 @@ public final class CanvasStore {
         return cardsById[editingCardId]
     }
 
+    public var editingZone: SpatialZone? {
+        guard let editingZoneId else { return nil }
+        return zonesById[editingZoneId]
+    }
+
     public var isPersistenceHealthy: Bool {
         persistenceError == nil && !hasUnsavedChanges
     }
@@ -715,18 +773,24 @@ public final class CanvasStore {
 
     // MARK: - Overlay Lifecycle
 
-    public func beginOverlayInvocation(usableSize: CGSize, preserveActiveModal: Bool = false) {
+    public func beginOverlayInvocation(
+        usableSize: CGSize,
+        safeInsets: OverlaySafeInsets = .zero,
+        preserveActiveModal: Bool = false
+    ) {
         currentInvocationToken = UUID()
         // Guard every @Observable write so summoning on the same screen triggers ZERO spurious card re-evaluations.
         if usableCanvasSize != usableSize {
             usableCanvasSize = usableSize
         }
+        if overlaySafeInsets != safeInsets {
+            overlaySafeInsets = safeInsets
+        }
         if !isOverlayVisible {
             isOverlayVisible = true
         }
-        if !preserveActiveModal {
-            clearTransientStateForOverview()
-        }
+        // Showing Summon never closes open editors, floating windows, or modals — only clears stale pointer/tooltip state.
+        clearTransientInteractionArtifacts()
         if let persistenceError {
             let msg = "Unsaved changes: \(persistenceError)"
             if errorBanner != msg { errorBanner = msg }
@@ -736,23 +800,40 @@ public final class CanvasStore {
     }
 
     /// Lightweight pre-fade dismissal step: stops any pending copy work without mutating visual SwiftUI
-    /// canvas state so the 100 ms ease-out fade animates cleanly with zero frame-0 layout stutter.
+    /// canvas state so the dismiss completes cleanly with zero frame-0 layout stutter.
     public func prepareOverlayDismiss() {
         cancelPendingCopy()
         currentInvocationToken = UUID()
     }
 
-    /// Post-fade dismissal cleanup executed once the overlay panel is ordered out.
+    /// Post-dismissal cleanup executed once the overlay panel is ordered out.
+    /// Flushes edits to disk and clears transient hover/drag/toast artifacts while preserving
+    /// every open Card Editor, modal, dropdown, and floating card window for the next reopen.
     public func finalizeOverlayDismiss() {
-        sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         if isOverlayVisible { isOverlayVisible = false }
-        clearTransientStateForOverview()
+        clearTransientInteractionArtifacts()
     }
 
     public func endOverlayInvocation() {
         prepareOverlayDismiss()
         finalizeOverlayDismiss()
+    }
+
+    /// Clears only ephemeral gesture, tooltip, and toast artifacts (never closes open editors, popovers, or modals).
+    internal func clearTransientInteractionArtifacts() {
+        tooltipManager.hideAll()
+        if highlightedCardId != nil { highlightedCardId = nil }
+        if flashedCardId != nil { flashedCardId = nil }
+        flashGlowTask?.cancel()
+        flashGlowTask = nil
+        if activeDescriptionCardId != nil { activeDescriptionCardId = nil }
+        if isShiftSnappingActive { isShiftSnappingActive = false }
+        activeShiftDragHandler = nil
+        if activeSnapPoint != nil { activeSnapPoint = nil }
+        if copiedToast != nil { copiedToast = nil }
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
     }
 
     /// Briefly pulses the luminous halo glow around a canvas card (e.g., on Master List click)
@@ -799,7 +880,9 @@ public final class CanvasStore {
         let closingCardId = editingCardId
         if closingCardId != nil {
             sealActiveEditingRevisionIfNeeded()
-            editingCardId = nil
+        }
+        if editingTarget != nil {
+            editingTarget = nil
         }
         if activeEditorAnchorFrame != nil { activeEditorAnchorFrame = nil }
         if !editorBackStack.isEmpty { editorBackStack.removeAll() }
@@ -860,7 +943,7 @@ public final class CanvasStore {
                 floatingWindowZOrder.removeAll { $0 == surface }
                 floatingWindowZOrder.append(surface)
             }
-        case .expandedTerminal, .aiTaskWindow, .aiChatWindow, .cardEditor, .masterList:
+        case .expandedTerminal, .aiTaskWindow, .aiChatWindow, .cardEditor, .zoneEditor, .masterList:
             if floatingWindowZOrder.last != surface {
                 floatingWindowZOrder.removeAll { $0 == surface }
                 floatingWindowZOrder.append(surface)
@@ -1100,27 +1183,30 @@ public final class CanvasStore {
             }
             if isStarterBoardsGalleryOpen { isStarterBoardsGalleryOpen = false; return true }
             if shouldShowFirstRunOnboarding { markOnboardingCompleted(); return true }
-            if isQuickJumpOpen { isQuickJumpOpen = false; return true }
-            if isIconPickerOpen { isIconPickerOpen = false; return true }
-            if isThemePickerOpen { isThemePickerOpen = false; return true }
-            if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
-            if isMasterListDropdownOpen { isMasterListDropdownOpen = false; return true }
+            // Layer-10 modals sit visually in front of Layer-9 dropdowns (Master List, Theme Picker, Profile Switcher)
+            // and must always close first on Escape.
             if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
             if activePlanLimitPrompt != nil { activePlanLimitPrompt = nil; return true }
             if pendingFirstSignIn != nil {
                 cancelPendingFirstSignIn()
                 return true
             }
-            if historyModalCardId != nil { historyModalCardId = nil; return true }
-            if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
             if deleteBlockedParents != nil {
                 deleteBlockedParents = nil
                 deleteBlockedCardId = nil
                 return true
             }
             if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
+            if historyModalCardId != nil { historyModalCardId = nil; return true }
+            if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
             if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
             if isProfileManagementOpen { isProfileManagementOpen = false; return true }
+            if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
+            if isQuickJumpOpen { isQuickJumpOpen = false; return true }
+            if isIconPickerOpen { isIconPickerOpen = false; return true }
+            // Layer-9 anchored dropdowns
+            if isThemePickerOpen { isThemePickerOpen = false; return true }
+            if isMasterListDropdownOpen { isMasterListDropdownOpen = false; return true }
             if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
             return false
         }()
@@ -1159,6 +1245,13 @@ public final class CanvasStore {
             }
             closeEditor()
             return true
+        case .zoneEditor(let zoneId):
+            guard editingZoneId == zoneId else {
+                focusedSurface = .none
+                return false
+            }
+            closeEditor()
+            return true
         case .aiTaskWindow(let cardId):
             guard aiTaskManager.openResultWindowCardId == cardId else {
                 focusedSurface = .none
@@ -1189,7 +1282,7 @@ public final class CanvasStore {
         tooltipManager.hideAll()
         if !macroEngine.activeRunsByCardId.isEmpty { macroEngine.stopAll(); return true }
         if closeTopmostModal() { return true }
-        if editingCardId != nil { closeEditor(); return true }
+        if editingTarget != nil { closeEditor(); return true }
 
         // Respect actual visual stacking order (`floatingWindowZOrder`) for topmost open floating window.
         for surface in floatingWindowZOrder.reversed() {
@@ -2791,16 +2884,16 @@ public final class CanvasStore {
         warmLatestRevisionCacheAsync(for: cardId)
     }
 
-    private func computeContextualEditorFrame(for target: Card) -> CGRect {
-        let preferredSize = settings.editorFrame.map { CGSize(width: $0.width, height: $0.height) }
+    internal func computeContextualEditorFrame(
+        near targetDisplayFrame: CGRect?,
+        preferredSizeOverride: CGSize? = nil
+    ) -> CGRect {
+        let preferredSize = preferredSizeOverride
+            ?? settings.editorFrame.map { CGSize(width: $0.width, height: $0.height) }
             ?? CGSize(width: 500, height: 580)
-        if target.isDedicatedVisible && !pinnedCardIds.contains(target.id) {
-            let cardDisplayFrame = GeometryAdapter.adaptedCardFrame(
-                stored: target.frame.cgRect,
-                usableSize: usableCanvasSize
-            )
+        if let targetDisplayFrame {
             return GeometryAdapter.contextualEditorFrame(
-                near: cardDisplayFrame,
+                near: targetDisplayFrame,
                 preferredSize: preferredSize,
                 usableSize: usableCanvasSize,
                 gap: 14,
@@ -2816,6 +2909,13 @@ public final class CanvasStore {
             ),
             usableSize: usableCanvasSize
         )
+    }
+
+    private func computeContextualEditorFrame(for target: Card) -> CGRect {
+        let displayFrame: CGRect? = (target.isDedicatedVisible && !pinnedCardIds.contains(target.id))
+            ? GeometryAdapter.adaptedCardFrame(stored: target.frame.cgRect, usableSize: usableCanvasSize)
+            : nil
+        return computeContextualEditorFrame(near: displayFrame)
     }
 
     public func navigateEditorBack() {
@@ -2845,7 +2945,7 @@ public final class CanvasStore {
         let closingCardId = editingCardId
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
-        editingCardId = nil
+        editingTarget = nil
         activeEditorAnchorFrame = nil
         editorBackStack.removeAll()
         currentEditorCaretLocation = 0
@@ -2856,8 +2956,11 @@ public final class CanvasStore {
         deleteBlockedCardId = nil
         deleteConfirmationCardId = nil
         highlightedCardId = nil
-        if case .cardEditor = focusedSurface {
+        switch focusedSurface {
+        case .cardEditor, .zoneEditor:
             focusedSurface = .none
+        default:
+            break
         }
         if let closingCardId {
             applyDeferredRemoteUpdateIfAny(for: closingCardId)
@@ -3098,7 +3201,10 @@ public final class CanvasStore {
     }
 
     /// Creates or updates a Spatial Zone on the canvas (`EXP08b`).
-    public func upsertZone(_ zone: SpatialZone, changedFields: [String] = ["title", "tint", "frame", "minimized"]) {
+    public func upsertZone(
+        _ zone: SpatialZone,
+        changedFields: [String] = ["title", "zoneDescription", "tint", "appearance", "frame", "minimized"]
+    ) {
         guard profiles.contains(where: { $0.id == zone.profileId }) else { return }
         var clean = zone
         clean.title = clean.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3157,6 +3263,12 @@ public final class CanvasStore {
         }
 
         enqueueZoneDeleteIfSynced(zone: existing)
+        if editingZoneId == zoneId {
+            closeEditor()
+        }
+        if case .zone(zoneId) = focusedSurface {
+            focusedSurface = .none
+        }
         zonesById.removeValue(forKey: zoneId)
         zoneIdsByProfile[existing.profileId]?.remove(zoneId)
         zoneSyncMeta.removeValue(forKey: zoneId)
@@ -3215,88 +3327,46 @@ public final class CanvasStore {
 
     public func applyColorPreset(cardId: UUID, preset: CardColorPreset) {
         mutateCard(cardId) { card in
-            card.backgroundColorHex = preset.backgroundHex
-            card.foregroundColorHex = preset.foregroundHex
-            if preset.id == ColorPalette.themeDefault.id {
-                card.darkBackgroundColorHex = nil
-                card.darkForegroundColorHex = nil
-            } else {
-                card.darkBackgroundColorHex = preset.darkBackgroundHex
-                card.darkForegroundColorHex = preset.darkForegroundHex
-            }
-            card.colorPresetId = preset.id
+            card.surfaceColors.applyPreset(preset)
         }
     }
 
     public func setCardBackgroundColor(cardId: UUID, hex: String) {
-        let normalized = ColorPalette.normalizeHex(hex)
         let themeLightFg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.textPrimaryHex }
             ?? activeTheme.light.textPrimaryHex
         mutateCard(cardId) { card in
-            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
-            card.backgroundColorHex = normalized
-            if wasThemeDefault {
-                card.foregroundColorHex = themeLightFg
-                card.colorPresetId = nil
-            } else {
-                card.colorPresetId = ColorPalette.matchingPreset(
-                    backgroundHex: normalized,
-                    foregroundHex: card.foregroundColorHex
-                )?.id
-            }
+            card.surfaceColors.setLightBackground(hex, defaultLightForegroundHex: themeLightFg)
         }
     }
 
     public func setCardForegroundColor(cardId: UUID, hex: String) {
-        let normalized = ColorPalette.normalizeHex(hex)
         let themeLightBg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.panelSurfaceHex }
             ?? activeTheme.light.panelSurfaceHex
         mutateCard(cardId) { card in
-            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
-            card.foregroundColorHex = normalized
-            if wasThemeDefault {
-                card.backgroundColorHex = themeLightBg
-                card.colorPresetId = nil
-            } else {
-                card.colorPresetId = ColorPalette.matchingPreset(
-                    backgroundHex: card.backgroundColorHex,
-                    foregroundHex: normalized
-                )?.id
-            }
+            card.surfaceColors.setLightForeground(hex, defaultLightBackgroundHex: themeLightBg)
         }
     }
 
     public func setCardDarkBackgroundColor(cardId: UUID, hex: String) {
-        let normalized = ColorPalette.normalizeHex(hex)
         let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
         mutateCard(cardId) { card in
-            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
-            if wasThemeDefault {
-                card.backgroundColorHex = cardTheme.light.panelSurfaceHex
-                card.foregroundColorHex = cardTheme.light.textPrimaryHex
-                card.colorPresetId = nil
-            }
-            card.darkBackgroundColorHex = normalized
-            if card.darkForegroundColorHex == nil {
-                card.darkForegroundColorHex = ColorPalette.isDarkColor(normalized) ? "#ECEEF4" : "#1D1D1F"
-            }
+            card.surfaceColors.setDarkBackground(
+                hex,
+                defaultLightBackgroundHex: cardTheme.light.panelSurfaceHex,
+                defaultLightForegroundHex: cardTheme.light.textPrimaryHex
+            )
         }
     }
 
     public func setCardDarkForegroundColor(cardId: UUID, hex: String) {
-        let normalized = ColorPalette.normalizeHex(hex)
         let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
         mutateCard(cardId) { card in
-            let wasThemeDefault = (card.colorPresetId == ColorPalette.themeDefault.id)
-            if wasThemeDefault {
-                card.backgroundColorHex = cardTheme.light.panelSurfaceHex
-                card.foregroundColorHex = cardTheme.light.textPrimaryHex
-                card.colorPresetId = nil
-            }
-            card.darkForegroundColorHex = normalized
-            if card.darkBackgroundColorHex == nil {
-                card.darkBackgroundColorHex = cardTheme.dark.panelSurfaceHex
-            }
+            card.surfaceColors.setDarkForeground(
+                hex,
+                defaultLightBackgroundHex: cardTheme.light.panelSurfaceHex,
+                defaultLightForegroundHex: cardTheme.light.textPrimaryHex,
+                defaultDarkBackgroundHex: cardTheme.dark.panelSurfaceHex
+            )
         }
     }
 

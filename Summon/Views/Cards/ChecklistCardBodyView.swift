@@ -126,6 +126,7 @@ struct ChecklistCardBodyView: View {
                                 .strikethrough(item.isChecked)
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                                 .onTapGesture {
                                     toggleItem(item.id)
                                 }
@@ -163,23 +164,24 @@ struct ChecklistCardBodyView: View {
                                 }
                             }
 
-                            if isRowHovered {
-                                Button {
-                                    deleteItem(item.id)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(foregroundColor.opacity(0.58))
-                                        .frame(width: 16, height: 16)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                .fill(foregroundColor.opacity(0.08))
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .summonTooltip("Delete item")
-                                .accessibilityLabel("Delete \(displayText)")
+                            Button {
+                                deleteItem(item.id)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(foregroundColor.opacity(0.58))
+                                    .frame(width: 16, height: 16)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .fill(foregroundColor.opacity(0.08))
+                                    )
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .opacity(isRowHovered ? 1 : 0)
+                            .allowsHitTesting(isRowHovered)
+                            .summonTooltip("Delete item")
+                            .accessibilityLabel("Delete \(displayText)")
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)

@@ -20,13 +20,24 @@ import {
   WorkspaceMutation,
   WorkspaceMutationResult,
 } from '../../shared/ipcContract';
-import { BacklinkEntry, canReach } from '../../shared/referenceGraph';
+import { canReach } from '../../shared/referenceGraph';
+import { IndexedCardSearchEntry } from '../../shared/searchEngine';
 import {
-  IndexedCardSearchEntry,
-  buildSearchIndex,
-  buildSearchIndexEntry,
-} from '../../shared/searchEngine';
-import { getOutgoingReferencedCardIds } from '../../shared/cardBehaviorRegistry';
+  buildBacklinksForProfile,
+  buildTopZByProfile,
+  buildVisibleCardIds,
+  buildZoneMemberCardIdsMap,
+  indexFromCards,
+  updateBacklinksOnCardChange,
+  upsertInSearchIndex,
+} from './derivedIndexes';
+export {
+  buildBacklinksForProfile,
+  buildZoneMemberCardIdsMap,
+  getSortedBacklinksForCard,
+  updateBacklinksOnCardChange,
+  upsertInSearchIndex,
+} from './derivedIndexes';
 import {
   PlaceholderShellDialect,
   parsePlaceholders,
@@ -55,12 +66,15 @@ import {
   SpatialZone,
   ValidatedImportPayload,
   cardDisplayTitle,
-  compareCardsByTitleAndId,
   createDefaultLocalDeviceSettings,
   createDefaultPortableSettings,
   newUpperUUID,
 } from '../../shared/types';
 import type { ActivePlaceholderFillerSession } from '../overlay/InlineMergeTagFillerModal';
+
+export type CanvasEditorTarget =
+  | { kind: 'card'; cardId: string }
+  | { kind: 'zone'; zoneId: string };
 
 export type OverlayFocusedSurface =
   | { kind: 'none' }
@@ -70,6 +84,7 @@ export type OverlayFocusedSurface =
   | { kind: 'expandedBrowser'; cardId: string }
   | { kind: 'expandedTerminal'; cardId: string }
   | { kind: 'cardEditor'; cardId: string }
+  | { kind: 'zoneEditor'; zoneId: string }
   | { kind: 'aiTaskWindow'; cardId: string }
   | { kind: 'modal' };
 
@@ -149,7 +164,8 @@ export interface CanvasMirrorState {
   hoveredCardId: string | null;
   highlightedCardId: string | null;
 
-  // Modals & Editor navigation
+  // Modals & Unified Canvas Element Inspector navigation
+  editingTarget: CanvasEditorTarget | null;
   editingCardId: string | null;
   activeEditorAnchorFrame: StoredRect | null;
   editorBackStack: EditorBackStackEntry[];
@@ -196,6 +212,7 @@ export interface CanvasMirrorState {
   clearPendingInlineRenameZone: (zoneId: string) => void;
   clearActiveEditorAnchorFrame: () => void;
   createZone: (title?: string) => Promise<void>;
+  bringZoneToFront: (zoneId: string) => Promise<void>;
   toggleZoneMinimized: (zoneId: string) => Promise<void>;
   commitZoneDrag: (zoneId: string, delta: { x: number; y: number }, memberCardIds: string[]) => Promise<void>;
   executeLauncherCard: (cardId: string) => Promise<void>;
@@ -204,7 +221,9 @@ export interface CanvasMirrorState {
   setHighlightedCardId: (cardId: string | null) => void;
 
   openCardEditor: (cardId: string, pushCurrent?: { caretPos: number }) => void;
+  openZoneEditor: (zoneId: string) => void;
   navigateEditorBack: () => void;
+  closeInspector: () => void;
   closeCardEditor: () => void;
   clearEditorRestoreCaretPos: () => void;
   setActiveFillerSession: (session: ActivePlaceholderFillerSession | null) => void;
@@ -249,240 +268,6 @@ let lastOccludedState = false;
 let occlusionSeq = 0;
 const activeMacroControllers = new Map<string, { cancelled: boolean; waitingAITaskIds?: Set<string> }>();
 
-function indexFromCards(profileId: string, cardsById: Record<string, Card>): IndexedCardSearchEntry[] {
-  return buildSearchIndex(profileId, Object.values(cardsById));
-}
-
-function buildVisibleCardIds(
-  profileId: string,
-  cardsById: Record<string, Card>,
-  zonesById: Record<string, SpatialZone> = {}
-): string[] {
-  const hiddenByMinimizedZones = new Set<string>();
-  for (const z of Object.values(zonesById)) {
-    if (z.profileId === profileId && z.isMinimized) {
-      for (const cid of z.minimizedCardIds) hiddenByMinimizedZones.add(cid);
-    }
-  }
-  const ids: string[] = [];
-  for (const card of Object.values(cardsById)) {
-    if (card.profileId === profileId && card.isDedicatedVisible && !hiddenByMinimizedZones.has(card.id)) {
-      ids.push(card.id);
-    }
-  }
-  return ids;
-}
-
-function sameStringArray(a: readonly string[] | undefined, b: readonly string[]): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-/**
- * Precomputes Spatial Zone member card IDs once per structural/frame/zone change (mirroring macOS
- * `activeZoneMemberCardIdsByZoneId`) and preserves per-zone array identity when unchanged so
- * typing, checkbox toggles, or dragging a card in Zone A never re-renders sibling zones.
- */
-export function buildZoneMemberCardIdsMap(
-  profileId: string,
-  cardsById: Readonly<Record<string, Card>>,
-  zonesById: Readonly<Record<string, SpatialZone>>,
-  previous?: Readonly<Record<string, string[]>>
-): Record<string, string[]> {
-  const profileZones: SpatialZone[] = [];
-  for (const z of Object.values(zonesById)) {
-    if (z.profileId === profileId) profileZones.push(z);
-  }
-  if (profileZones.length === 0) return {};
-
-  const profileCards: Card[] = [];
-  for (const c of Object.values(cardsById)) {
-    if (c.profileId === profileId) profileCards.push(c);
-  }
-
-  const out: Record<string, string[]> = {};
-  for (const zone of profileZones) {
-    const computed = getSpatialZoneMemberCardIds(zone, profileZones, profileCards);
-    const prev = previous?.[zone.id];
-    out[zone.id] = prev && sameStringArray(prev, computed) ? prev : computed;
-  }
-  return out;
-}
-
-function extractRefCounts(card: Card | undefined, activeProfileId: string): Map<string, number> {
-  const counts = new Map<string, number>();
-  if (!card || card.profileId !== activeProfileId) return counts;
-  for (const targetId of getOutgoingReferencedCardIds(card)) {
-    if (targetId !== card.id) {
-      counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
-function mapsEqual(a: Map<string, number>, b: Map<string, number>): boolean {
-  if (a.size !== b.size) return false;
-  for (const [k, v] of a) {
-    if (b.get(k) !== v) return false;
-  }
-  return true;
-}
-
-export function buildBacklinksForProfile(
-  profileId: string,
-  cardsById: Readonly<Record<string, Card>>
-): Record<string, Record<string, number>> {
-  const map: Record<string, Record<string, number>> = {};
-  for (const card of Object.values(cardsById)) {
-    if (card.profileId !== profileId) continue;
-    for (const targetId of getOutgoingReferencedCardIds(card)) {
-      if (targetId === card.id) continue;
-      let parents = map[targetId];
-      if (!parents) {
-        parents = {};
-        map[targetId] = parents;
-      }
-      parents[card.id] = (parents[card.id] ?? 0) + 1;
-    }
-  }
-  return map;
-}
-
-export function updateBacklinksOnCardChange(
-  prevMap: Record<string, Record<string, number>>,
-  prevCard: Card | undefined,
-  nextCard: Card | undefined,
-  activeProfileId: string
-): Record<string, Record<string, number>> {
-  const oldRefs = extractRefCounts(prevCard, activeProfileId);
-  const newRefs = extractRefCounts(nextCard, activeProfileId);
-  const deletedId = !nextCard && prevCard ? prevCard.id : null;
-  const hasDeletedTarget = Boolean(deletedId && prevMap[deletedId]);
-
-  if (mapsEqual(oldRefs, newRefs) && !hasDeletedTarget) {
-    return prevMap;
-  }
-
-  const nextMap: Record<string, Record<string, number>> = { ...prevMap };
-  const ownerId = nextCard?.id ?? prevCard?.id ?? '';
-
-  for (const targetId of oldRefs.keys()) {
-    if (newRefs.has(targetId)) continue;
-    const existing = nextMap[targetId];
-    if (!existing) continue;
-    const cloned = { ...existing };
-    delete cloned[ownerId];
-    if (Object.keys(cloned).length === 0) {
-      delete nextMap[targetId];
-    } else {
-      nextMap[targetId] = cloned;
-    }
-  }
-
-  for (const [targetId, count] of newRefs.entries()) {
-    const existing = nextMap[targetId];
-    nextMap[targetId] = existing ? { ...existing, [ownerId]: count } : { [ownerId]: count };
-  }
-
-  if (deletedId) {
-    delete nextMap[deletedId];
-  }
-  return nextMap;
-}
-
-export function getSortedBacklinksForCard(
-  targetCardId: string,
-  backlinksByTarget: Readonly<Record<string, Readonly<Record<string, number>>>>,
-  cardsById: Readonly<Record<string, Card>>
-): BacklinkEntry[] {
-  const parents = backlinksByTarget[targetCardId];
-  if (!parents) return [];
-  const entries: BacklinkEntry[] = [];
-  for (const [parentId, occurrenceCount] of Object.entries(parents)) {
-    const parentCard = cardsById[parentId];
-    if (parentCard) {
-      entries.push({ parentCard, occurrenceCount });
-    }
-  }
-  entries.sort((a, b) => compareCardsByTitleAndId(a.parentCard, b.parentCard));
-  return entries;
-}
-
-function didSearchOrMasterListFieldsChange(prev: Card, next: Card): boolean {
-  return (
-    prev.title !== next.title ||
-    prev.cardDescription !== next.cardDescription ||
-    prev.segments !== next.segments ||
-    prev.cardType !== next.cardType ||
-    prev.terminalDirectory !== next.terminalDirectory ||
-    prev.terminalCommand !== next.terminalCommand ||
-    prev.browserURL !== next.browserURL ||
-    prev.typePayload !== next.typePayload ||
-    prev.presets !== next.presets ||
-    prev.isDedicatedVisible !== next.isDedicatedVisible ||
-    prev.backgroundColorHex !== next.backgroundColorHex ||
-    prev.foregroundColorHex !== next.foregroundColorHex ||
-    prev.labelMode !== next.labelMode ||
-    prev.symbolName !== next.symbolName
-  );
-}
-
-/**
- * Incrementally maintains the `(title, id)`-sorted search index without O(N log N) re-sorts:
- * - Geometry/zIndex/editor-flag updates return the exact same array reference (zero Master List re-render).
- * - In-place updates (same title) replace 1 element with zero sorting.
- * - Inserts/renames use O(log N) binary search placement.
- */
-export function upsertInSearchIndex(
-  index: IndexedCardSearchEntry[],
-  prevCard: Card | undefined,
-  card: Card,
-  activeProfileId: string
-): IndexedCardSearchEntry[] {
-  if (card.profileId !== activeProfileId) {
-    if (!prevCard || prevCard.profileId !== activeProfileId) {
-      return index;
-    }
-    return index.filter((e) => e.card.id !== card.id);
-  }
-
-  if (prevCard && prevCard.profileId === activeProfileId) {
-    if (!didSearchOrMasterListFieldsChange(prevCard, card)) {
-      return index;
-    }
-    if (prevCard.title === card.title) {
-      const existingIdx = index.findIndex((e) => e.card.id === card.id);
-      if (existingIdx >= 0) {
-        const next = index.slice();
-        next[existingIdx] = buildSearchIndexEntry(card);
-        return next;
-      }
-    }
-  }
-
-  const entry = buildSearchIndexEntry(card);
-  const withoutOld =
-    prevCard && prevCard.profileId === activeProfileId
-      ? index.filter((e) => e.card.id !== card.id)
-      : index.slice();
-
-  let lo = 0;
-  let hi = withoutOld.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (compareCardsByTitleAndId(withoutOld[mid].card, card) < 0) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  withoutOld.splice(lo, 0, entry);
-  return withoutOld;
-}
-
 function isMainOverlayWindow(): boolean {
   if (typeof window === 'undefined') return false;
   const search = window.location?.search ?? '';
@@ -492,19 +277,18 @@ function isMainOverlayWindow(): boolean {
   return true;
 }
 
-function buildTopZByProfile(
-  cardsById: Readonly<Record<string, Card>>
-): Record<string, { maxZ: number; soleTopCardId: string | null }> {
-  const out: Record<string, { maxZ: number; soleTopCardId: string | null }> = {};
-  for (const card of Object.values(cardsById)) {
-    const cur = out[card.profileId];
-    if (!cur || card.zIndex > cur.maxZ) {
-      out[card.profileId] = { maxZ: card.zIndex, soleTopCardId: card.id };
-    } else if (card.zIndex === cur.maxZ) {
-      cur.soleTopCardId = null;
-    }
-  }
-  return out;
+function computeContextualAnchorFrameForRect(
+  targetRect: StoredRect | undefined,
+  settings: PortableSettings,
+  usableSize: Size
+): StoredRect | null {
+  if (!targetRect) return null;
+  const baseEditor = adaptedEditorFrame(settings.editorFrame, usableSize);
+  return contextualEditorFrame(
+    targetRect,
+    { width: baseEditor.width, height: baseEditor.height },
+    usableSize
+  );
 }
 
 function computeContextualAnchorFrame(
@@ -513,11 +297,37 @@ function computeContextualAnchorFrame(
   usableSize: Size
 ): StoredRect | null {
   if (!targetCard || !targetCard.isDedicatedVisible) return null;
-  const baseEditor = adaptedEditorFrame(settings.editorFrame, usableSize);
-  return contextualEditorFrame(
+  return computeContextualAnchorFrameForRect(
     adaptedCardFrame(targetCard.frame, usableSize),
-    { width: baseEditor.width, height: baseEditor.height },
+    settings,
     usableSize
+  );
+}
+
+/** Single canonical selector for front-layer interactive overlay UI (inspector, modals, pickers, pop-outs). */
+export function selectHasOpenFrontOverlayUI(s: CanvasMirrorState): boolean {
+  const showFirstRunOnboarding =
+    s.initialized && !s.onboardingDismissed && s.cardCount === 0;
+  return Boolean(
+    s.editingTarget ||
+      s.editingCardId ||
+      s.activeFillerSession ||
+      s.quickJumpOpen ||
+      s.openAITaskCardId ||
+      s.expandedTerminalCardIds.length > 0 ||
+      s.cardTypePickerOpen ||
+      s.profileModalOpen ||
+      s.starterBoardsModalOpen ||
+      showFirstRunOnboarding ||
+      s.themePopoverOpen ||
+      s.trashModalOpen ||
+      s.exportModalScope ||
+      s.importModalPayload ||
+      s.deleteConfirmCardId ||
+      s.filePreviewModalOpen ||
+      s.pendingLauncherConfirmCardId ||
+      s.activePlanLimitPrompt ||
+      s.browserClearConfirmCardId
   );
 }
 
@@ -610,6 +420,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   focusedSurface: { kind: 'none' },
   browserZOrder: [],
 
+  editingTarget: null,
   editingCardId: null,
   activeEditorAnchorFrame: null,
   editorBackStack: [],
@@ -672,7 +483,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           });
           return;
         }
-        if (document.activeElement instanceof HTMLElement) {
+        const stNow = get();
+        if (!selectHasOpenFrontOverlayUI(stNow) && document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
         set({
@@ -708,15 +520,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         get().setImportModalPayload(payload);
       });
       api.onOverlayHidden(() => {
+        // Hiding Summon only hides the overlay and clears ephemeral pointer/grid artifacts —
+        // open Card Editors, modals, popovers, and floating windows remain intact when reopened.
         set({
           isOverlayVisible: false,
           backdropSnapshotDataUrl: null,
-          activeFillerSession: null,
-          quickJumpOpen: false,
           isPeekingOverlay: false,
-          themePopoverOpen: false,
-          trashModalOpen: false,
-          activePlanLimitPrompt: null,
           shiftHeld: false,
           activeSnapGuide: null,
           hoveredCardId: null,
@@ -797,9 +606,21 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         case 'fullReset': {
           const hydrated = hydrateBootstrap(delta.state);
           const nextCards = hydrated.cardsById ?? {};
-          const nextEditingId = s.editingCardId && nextCards[s.editingCardId] ? s.editingCardId : null;
+          const nextZones = hydrated.zonesById ?? {};
+          const nextEditingTarget: CanvasEditorTarget | null =
+            s.editingTarget?.kind === 'card'
+              ? nextCards[s.editingTarget.cardId]
+                ? s.editingTarget
+                : null
+              : s.editingTarget?.kind === 'zone'
+                ? nextZones[s.editingTarget.zoneId]
+                  ? s.editingTarget
+                  : null
+                : null;
+          const nextEditingId = nextEditingTarget?.kind === 'card' ? nextEditingTarget.cardId : null;
           return {
             ...hydrated,
+            editingTarget: nextEditingTarget,
             editingCardId: nextEditingId,
             editorBackStack: nextEditingId
               ? s.editorBackStack.filter((e) => Boolean(nextCards[e.cardId]))
@@ -875,6 +696,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           const cardsById = { ...s.cardsById };
           delete cardsById[delta.cardId];
           const editingCardId = s.editingCardId === delta.cardId ? null : s.editingCardId;
+          const editingTarget =
+            s.editingTarget?.kind === 'card' && s.editingTarget.cardId === delta.cardId
+              ? null
+              : s.editingTarget;
           const visibleCardIds = s.visibleCardIds.includes(delta.cardId)
             ? s.visibleCardIds.filter((id) => id !== delta.cardId)
             : s.visibleCardIds;
@@ -904,6 +729,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             visibleCardIds,
             zoneMemberCardIdsByZoneId,
             topZByProfile,
+            editingTarget,
             editingCardId,
             hoveredCardId: s.hoveredCardId === delta.cardId ? null : s.hoveredCardId,
             highlightedCardId: s.highlightedCardId === delta.cardId ? null : s.highlightedCardId,
@@ -975,13 +801,17 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         case 'zoneDeleted': {
           const zonesById = { ...s.zonesById };
           delete zonesById[delta.zoneId];
+          const clearedZoneEditor =
+            s.editingTarget?.kind === 'zone' && s.editingTarget.zoneId === delta.zoneId;
+          const clearFocused =
+            (s.focusedSurface.kind === 'zone' || s.focusedSurface.kind === 'zoneEditor') &&
+            s.focusedSurface.zoneId === delta.zoneId;
           return {
             zonesById,
+            editingTarget: clearedZoneEditor ? null : s.editingTarget,
+            activeEditorAnchorFrame: clearedZoneEditor ? null : s.activeEditorAnchorFrame,
             activeZoneDrag: s.activeZoneDrag?.zoneId === delta.zoneId ? null : s.activeZoneDrag,
-            focusedSurface:
-              s.focusedSurface.kind === 'zone' && s.focusedSurface.zoneId === delta.zoneId
-                ? { kind: 'none' }
-                : s.focusedSurface,
+            focusedSurface: clearFocused ? { kind: 'none' } : s.focusedSurface,
             visibleCardIds: buildVisibleCardIds(s.activeProfileId, s.cardsById, zonesById),
             zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(
               s.activeProfileId,
@@ -1018,7 +848,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             cardsById,
             cardCount: Object.keys(cardsById).length,
             activeProfileId,
-            editingCardId: null,
+            editingTarget: null,
+  editingCardId: null,
             editorBackStack: [],
             searchIndexProfileId: activeProfileId,
             searchIndex: indexFromCards(activeProfileId, cardsById),
@@ -1032,7 +863,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         case 'activeProfileChanged': {
           return {
             activeProfileId: delta.profileId,
-            editingCardId: null,
+            editingTarget: null,
+  editingCardId: null,
             editorBackStack: [],
             hoveredCardId: null,
             highlightedCardId: null,
@@ -1114,7 +946,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       id: newUpperUUID(),
       profileId: s.activeProfileId,
       title: title || `Zone ${profileZones.length + 1}`,
+      zoneDescription: '',
       tint: 'blue',
+      surfaceStyle: 'frosted_blur',
       expandedFrame: { x: 100 + offset, y: 80 + offset, width: 420, height: 280 },
       collapsedFrame: { x: 100 + offset, y: 80 + offset, width: 210, height: 52 },
       isMinimized: false,
@@ -1127,6 +961,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     if (res.ok) {
       set({ pendingInlineRenameZoneId: zone.id });
     }
+  },
+  bringZoneToFront: async (zoneId) => {
+    const s = get();
+    const zone = s.zonesById[zoneId];
+    if (!zone || zone.profileId !== s.activeProfileId) return;
+    const profileZones = Object.values(s.zonesById).filter((z) => z.profileId === s.activeProfileId);
+    const maxZ = profileZones.reduce((m, z) => Math.max(m, z.zIndex), 0);
+    if (zone.zIndex >= maxZ && maxZ > 0) return;
+    await s.mutate({ type: 'upsertZone', zone: { ...zone, zIndex: maxZ + 1 } });
   },
   toggleZoneMinimized: async (zoneId) => {
     const s = get();
@@ -1592,10 +1435,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                 caretPos: pushCurrent.caretPos,
               },
             ]
-          : s.editorBackStack;
+          : pushCurrent
+            ? s.editorBackStack
+            : [];
       const targetCard = s.cardsById[cardId];
       const contextualAnchor = computeContextualAnchorFrame(targetCard, s.settings, s.usableSize);
       return {
+        editingTarget: { kind: 'card', cardId },
         editingCardId: cardId,
         activeEditorAnchorFrame: contextualAnchor,
         editorBackStack: nextStack,
@@ -1607,19 +1453,50 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  openZoneEditor: (zoneId) => {
+    set((s) => {
+      const targetZone = s.zonesById[zoneId];
+      if (!targetZone) return s;
+      const activeZoneFrame = targetZone.isMinimized
+        ? targetZone.collapsedFrame
+        : targetZone.expandedFrame;
+      const contextualAnchor = computeContextualAnchorFrameForRect(
+        activeZoneFrame,
+        s.settings,
+        s.usableSize
+      );
+      return {
+        editingTarget: { kind: 'zone', zoneId },
+        editingCardId: null,
+        activeEditorAnchorFrame: contextualAnchor,
+        editorBackStack: [],
+        editorRestoreCaretPos: null,
+        hoveredCardId: null,
+        focusedSurface: { kind: 'zoneEditor', zoneId },
+      };
+    });
+    void get().bringZoneToFront(zoneId);
+    void get().syncBrowserOcclusion();
+  },
+
   navigateEditorBack: () => {
     set((s) => {
       if (s.editorBackStack.length === 0) {
         return {
+          editingTarget: null,
           editingCardId: null,
           activeEditorAnchorFrame: null,
           editorRestoreCaretPos: null,
-          focusedSurface: s.focusedSurface.kind === 'cardEditor' ? { kind: 'none' } : s.focusedSurface,
+          focusedSurface:
+            s.focusedSurface.kind === 'cardEditor' || s.focusedSurface.kind === 'zoneEditor'
+              ? { kind: 'none' }
+              : s.focusedSurface,
         };
       }
       const prev = s.editorBackStack[s.editorBackStack.length - 1];
       const prevCard = s.cardsById[prev.cardId];
       return {
+        editingTarget: { kind: 'card', cardId: prev.cardId },
         editingCardId: prev.cardId,
         activeEditorAnchorFrame: computeContextualAnchorFrame(prevCard, s.settings, s.usableSize),
         editorBackStack: s.editorBackStack.slice(0, -1),
@@ -1629,16 +1506,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     });
   },
 
-  closeCardEditor: () => {
+  closeInspector: () => {
     set((s) => ({
+      editingTarget: null,
       editingCardId: null,
       activeEditorAnchorFrame: null,
       editorBackStack: [],
       editorRestoreCaretPos: null,
       highlightedCardId: null,
-      focusedSurface: s.focusedSurface.kind === 'cardEditor' ? { kind: 'none' } : s.focusedSurface,
+      focusedSurface:
+        s.focusedSurface.kind === 'cardEditor' || s.focusedSurface.kind === 'zoneEditor'
+          ? { kind: 'none' }
+          : s.focusedSurface,
     }));
     void get().syncBrowserOcclusion();
+  },
+
+  closeCardEditor: () => {
+    get().closeInspector();
   },
 
   clearEditorRestoreCaretPos: () => set({ editorRestoreCaretPos: null }),
@@ -1801,7 +1686,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           set({ focusedSurface: { kind: 'none' } });
           return false;
         }
-        s.closeCardEditor();
+        s.closeInspector();
+        return true;
+      }
+      case 'zoneEditor': {
+        if (s.editingTarget?.kind !== 'zone' || s.editingTarget.zoneId !== s.focusedSurface.zoneId) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        s.closeInspector();
         return true;
       }
       case 'aiTaskWindow': {
@@ -1867,29 +1760,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   syncBrowserOcclusion: async () => {
     // Only the main Overlay window hosts Chromium WebContentsViews; Pinned & Settings windows MUST NOT toggle main occlusion!
     if (!isMainOverlayWindow()) return;
-    const s = get();
-    const showFirstRunOnboarding =
-      s.initialized && !s.onboardingDismissed && s.cardCount === 0;
-    const shouldOcclude = Boolean(
-      s.editingCardId ||
-        s.activeFillerSession ||
-        s.quickJumpOpen ||
-        s.openAITaskCardId ||
-        s.expandedTerminalCardIds.length > 0 ||
-        s.cardTypePickerOpen ||
-        s.profileModalOpen ||
-        s.starterBoardsModalOpen ||
-        showFirstRunOnboarding ||
-        s.themePopoverOpen ||
-        s.trashModalOpen ||
-        s.exportModalScope ||
-        s.importModalPayload ||
-        s.deleteConfirmCardId ||
-        s.filePreviewModalOpen ||
-        s.pendingLauncherConfirmCardId ||
-        s.activePlanLimitPrompt ||
-        s.browserClearConfirmCardId
-    );
+    const shouldOcclude = selectHasOpenFrontOverlayUI(get());
     if (shouldOcclude === lastOccludedState) return;
     const seq = ++occlusionSeq;
     lastOccludedState = shouldOcclude;
@@ -2237,11 +2108,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.closeExpandedTerminal(activeExpandedTerms[activeExpandedTerms.length - 1], false);
       return true;
     }
-    if (s.editingCardId) {
-      if (s.editorBackStack.length > 0) {
+    if (s.editingTarget || s.editingCardId) {
+      if (s.editingTarget?.kind === 'card' && s.editorBackStack.length > 0) {
         s.navigateEditorBack();
       } else {
-        s.closeCardEditor();
+        s.closeInspector();
       }
       return true;
     }

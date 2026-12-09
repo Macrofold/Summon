@@ -33,10 +33,18 @@ export function serializeWorkspaceWire(row: WorkspaceRow): Record<string, unknow
 export function serializeZoneWire(row: ZoneRow): Record<string, unknown> {
   const { timestamps } = extractFieldMetadata(row.field_timestamps);
   return {
+    ...(row.extra_fields ?? {}),
     id: row.id.toUpperCase(),
     profileId: row.workspace_id.toUpperCase(),
     title: row.title,
+    zoneDescription: row.zone_description ?? '',
     tint: row.tint,
+    surfaceStyle: row.surface_style || 'frosted_blur',
+    backgroundColorHex: row.background_color_hex ?? null,
+    foregroundColorHex: row.foreground_color_hex ?? null,
+    darkBackgroundColorHex: row.dark_background_color_hex ?? null,
+    darkForegroundColorHex: row.dark_foreground_color_hex ?? null,
+    colorPresetId: row.color_preset_id ?? null,
     expandedFrame: row.expanded_frame,
     collapsedFrame: row.collapsed_frame,
     isMinimized: row.is_minimized,

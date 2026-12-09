@@ -1,9 +1,10 @@
-// Movable, 8-edge-resizable floating Pop-Out Terminal Window for Windows (fixes non-Mini Terminal cards having no reachable UI).
+// Movable, 8-edge-resizable floating Pop-Out Terminal Window for Windows.
+// Uses shared `useFloatingWindowFrame` for 120 Hz GPU-only drag (zero xterm.js re-renders during drag).
 
-import React, { useRef, useState } from 'react';
-import { clampedSnappedOrigin } from '../../shared/geometryAdapter';
+import React, { useState } from 'react';
 import { Card, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
+import { useFloatingWindowFrame } from '../hooks/useFloatingWindowFrame';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
@@ -23,7 +24,6 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
   const mutate = useCanvasStore((s) => s.mutate);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const focusSurface = useCanvasStore((s) => s.focusSurface);
-  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const isFocusedSurface = useCanvasStore(
     (s) => s.focusedSurface.kind === 'expandedTerminal' && s.focusedSurface.cardId === card.id
   );
@@ -38,22 +38,34 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
     height: defaultH,
   }));
 
-  const dragRef = useRef<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
   const clampedW = Math.min(Math.max(420, frame.width), Math.max(420, usableSize.width - 24));
   const clampedH = Math.min(Math.max(280, frame.height), Math.max(280, usableSize.height - 24));
-  const posX = Math.min(Math.max(12, frame.x), Math.max(12, usableSize.width - clampedW - 12));
-  const posY = Math.min(Math.max(12, frame.y), Math.max(12, usableSize.height - clampedH - 12));
+  const adaptedFrame: StoredRect = {
+    x: Math.min(Math.max(12, frame.x), Math.max(12, usableSize.width - clampedW - 12)),
+    y: Math.min(Math.max(12, frame.y), Math.max(12, usableSize.height - clampedH - 12)),
+    width: clampedW,
+    height: clampedH,
+  };
+
+  const { panelRef, activeFrame, headerDragHandlers, onResizePreview, onResizeCommit } =
+    useFloatingWindowFrame({
+      adaptedFrame,
+      usableSize,
+      margin: 12,
+      onCommitFrame: (next) => setFrame(next),
+    });
 
   return (
     <div
+      ref={panelRef}
       className="summon-panel"
       style={{
         position: 'fixed',
         left: 0,
         top: 0,
-        transform: `translate3d(${posX}px, ${posY}px, 0)`,
-        width: clampedW,
-        height: clampedH,
+        transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
+        width: activeFrame.width,
+        height: activeFrame.height,
         zIndex: isFocusedSurface ? 642 : 632,
         display: 'flex',
         flexDirection: 'column',
@@ -77,79 +89,9 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
           cursor: 'grab',
           userSelect: 'none',
         }}
-        onPointerDown={(e) => {
-          if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          dragRef.current = { startX: e.clientX, startY: e.clientY, ox: posX, oy: posY };
-        }}
-        onPointerMove={(e) => {
-          const d = dragRef.current;
-          if (!d) return;
-          const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
-          const snapped = clampedSnappedOrigin(
-            { x: d.ox + (e.clientX - d.startX), y: d.oy + (e.clientY - d.startY) },
-            { width: clampedW, height: clampedH },
-            usableSize,
-            shouldSnap,
-            12
-          );
-          setActiveSnapGuide(shouldSnap ? { x: snapped.x, y: snapped.y } : null);
-          setFrame((prev) => ({ ...prev, x: snapped.x, y: snapped.y }));
-        }}
-        onPointerUp={() => {
-          dragRef.current = null;
-          setActiveSnapGuide(null);
-        }}
-        onPointerCancel={() => {
-          dragRef.current = null;
-          setActiveSnapGuide(null);
-        }}
+        {...headerDragHandlers}
       >
-        <button
-          type="button"
-          title="Close & stop terminal"
-          onClick={onCloseAndStop}
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 99,
-            border: 'none',
-            background: '#ff5f57',
-            color: 'rgba(0,0,0,0.65)',
-            fontSize: 9,
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 0,
-          }}
-        >
-          ×
-        </button>
-        <button
-          type="button"
-          title="Minimize to card (keeps process running)"
-          onClick={onMinimize}
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 99,
-            border: 'none',
-            background: '#febc2e',
-            color: 'rgba(0,0,0,0.65)',
-            fontSize: 9,
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 0,
-          }}
-        >
-          −
-        </button>
-
-        <IconGlyph lucideName="Terminal" size={14} />
+        <IconGlyph lucideName="Terminal" size={14} style={{ flexShrink: 0 }} />
         <span style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {card.title.trim() || 'Terminal'}
         </span>
@@ -182,19 +124,40 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
         </button>
         <button
           type="button"
-          className="summon-btn"
-          style={{ fontSize: 11, padding: '2px 7px' }}
-          onClick={() => void window.summon.pinToggle(card.id)}
+          className="summon-icon-btn"
+          title="Pin to desktop"
+          onClick={async () => {
+            const res = await window.summon.pinToggle(card.id);
+            if (res.ok && res.pinned) {
+              onMinimize();
+            }
+          }}
         >
-          Pin
+          <IconGlyph lucideName="Pin" size={13} />
         </button>
         <button
           type="button"
-          className="summon-btn"
-          style={{ fontSize: 11, padding: '2px 7px' }}
+          className="summon-icon-btn"
+          title="Edit terminal settings"
           onClick={() => openCardEditor(card.id)}
         >
-          Edit
+          <IconGlyph lucideName="SlidersHorizontal" size={13} />
+        </button>
+        <button
+          type="button"
+          className="summon-icon-btn"
+          title="Minimize to card (keeps process running)"
+          onClick={onMinimize}
+        >
+          <IconGlyph lucideName="Minus" size={13} />
+        </button>
+        <button
+          type="button"
+          className="summon-icon-btn"
+          title="Close & stop terminal"
+          onClick={onCloseAndStop}
+        >
+          <IconGlyph lucideName="X" size={13} />
         </button>
       </div>
 
@@ -204,11 +167,11 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
       </div>
 
       <EdgeResizeOverlay
-        frame={{ x: posX, y: posY, width: clampedW, height: clampedH }}
+        frame={activeFrame}
         minSize={{ width: 420, height: 280 }}
         usableSize={usableSize}
-        onResizePreview={(next) => setFrame(next)}
-        onResizeCommit={(next) => setFrame(next)}
+        onResizePreview={onResizePreview}
+        onResizeCommit={onResizeCommit}
       />
     </div>
   );

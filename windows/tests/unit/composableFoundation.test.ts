@@ -17,6 +17,7 @@ import {
   FileBoardPayload,
   ScratchpadPayload,
   SpatialZone,
+  decodeSpatialZone,
   newUpperUUID,
 } from '../../src/shared/types';
 
@@ -390,5 +391,71 @@ describe('EXP00 Composable Foundation (Windows)', () => {
     reg.setState('c3', { kind: 'needsInput', prompt: 'Approve edit?' });
     expect(reg.aggregateState(['c1', 'c2']).kind).toBe('running');
     expect(reg.aggregateState(['c1', 'c2', 'c3']).kind).toBe('needsInput');
+  });
+
+  it('defaults Spatial Zones to frosted_blur and round-trips zone description, surfaceStyle, and Light/Dark colors through SQLite', () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const store = new StorePersistence(dir);
+    const images = new ImageAssetStore(dir);
+    const ctrl = new WorkspaceController(store, images, { sqliteStore: sqlite });
+
+    const zoneId = newUpperUUID();
+    const now = new Date().toISOString();
+    ctrl.applyMutation({
+      type: 'upsertZone',
+      zone: {
+        id: zoneId,
+        profileId: ctrl.getActiveProfileId(),
+        title: 'Sprint Cluster',
+        zoneDescription: 'Active sprint prompts and terminals',
+        tint: 'violet',
+        surfaceStyle: 'frosted_blur',
+        backgroundColorHex: '#EEF2FF',
+        foregroundColorHex: '#1E1B4B',
+        darkBackgroundColorHex: '#1E1B4B',
+        darkForegroundColorHex: '#EEF2FF',
+        colorPresetId: null,
+        expandedFrame: { x: 20, y: 20, width: 420, height: 300 },
+        collapsedFrame: { x: 20, y: 20, width: 180, height: 48 },
+        isMinimized: false,
+        minimizedCardIds: [],
+        zIndex: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    sqlite.closeAndCheckpoint();
+
+    // Reload from disk SQLite and confirm every new inspector field survives intact
+    const sqlite2 = new SummonSqliteStore(dir);
+    const store2 = new StorePersistence(dir);
+    const images2 = new ImageAssetStore(dir);
+    const ctrl2 = new WorkspaceController(store2, images2, { sqliteStore: sqlite2 });
+    const loaded = ctrl2.getZonesForProfile(ctrl2.getActiveProfileId()).find((z) => z.id === zoneId)!;
+    expect(loaded.zoneDescription).toBe('Active sprint prompts and terminals');
+    expect(loaded.surfaceStyle).toBe('frosted_blur');
+    expect(loaded.backgroundColorHex).toBe('#EEF2FF');
+    expect(loaded.foregroundColorHex).toBe('#1E1B4B');
+    expect(loaded.darkBackgroundColorHex).toBe('#1E1B4B');
+    expect(loaded.darkForegroundColorHex).toBe('#EEF2FF');
+
+    // Legacy zone without `surfaceStyle` decodes to frosted_blur by default
+    const legacy = decodeSpatialZone({
+      id: newUpperUUID(),
+      profileId: ctrl2.getActiveProfileId(),
+      title: 'Legacy Zone',
+      tint: 'neutral',
+      expandedFrame: { x: 0, y: 0, width: 320, height: 220 },
+      collapsedFrame: { x: 0, y: 0, width: 160, height: 44 },
+      isMinimized: false,
+      minimizedCardIds: [],
+      zIndex: 0,
+    });
+    expect(legacy).not.toBeNull();
+    expect(legacy!.surfaceStyle).toBe('frosted_blur');
+    expect(legacy!.zoneDescription).toBe('');
+
+    sqlite2.closeAndCheckpoint();
   });
 });

@@ -28,6 +28,7 @@ struct DedicatedCardView: View {
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activeSize: CGSize {
         liveFrame?.size ?? displayFrame.size
@@ -227,14 +228,19 @@ struct DedicatedCardView: View {
                         if card.cardType == .browser && !isDragging && !isResizing {
                             openInSystemBrowserButton(isCompact: isCompact)
                         }
-                        if showEditControl {
+                        if showEditControl || ((showMiniTerm || card.cardType == .browser) && !isDragging && !isResizing) {
                             pinButton(isCompact: isCompact)
+                                .opacity(showEditControl ? 1 : 0)
+                                .allowsHitTesting(showEditControl)
                             editButton(isCompact: isCompact)
+                                .opacity(showEditControl ? 1 : 0)
+                                .allowsHitTesting(showEditControl)
                         }
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)
                 }
+                .frame(minHeight: isCompact ? 20 : 23)
                 .padding(.top, isCompact ? 5 : 8)
                 .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
                 .padding(.trailing, isCompact ? 5 : 8)
@@ -400,7 +406,7 @@ struct DedicatedCardView: View {
             let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             VStack(alignment: .leading, spacing: 0) {
                 cardDragHitOverlay(activateOnClick: false)
-                    .frame(height: isCompact ? 24 : 28)
+                    .frame(height: isCompact ? 28 : 34)
 
                 if hasTitle || isEditingTitle {
                     InlineEditableCardTitleView(
@@ -426,7 +432,7 @@ struct DedicatedCardView: View {
                 Divider().overlay(fgColor.opacity(0.10))
 
                 if showInlineScratchpad {
-                    ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
+                    ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false, showLockedStatusText: false)
                 } else if showInlineChecklist {
                     ChecklistCardBodyView(card: card, store: store, foregroundColor: fgColor)
                 } else {
@@ -500,17 +506,17 @@ struct DedicatedCardView: View {
                         }
                     )
 
-                    if showCompactHoverVeil {
-                        let meta = hoverActionMeta(isRunning: isRunning)
-                        CardHoverActionVeil(
-                            symbol: meta.symbol,
-                            label: meta.label,
-                            foregroundColor: fgColor,
-                            backgroundColor: bgColor,
-                            cornerRadius: cornerRadius,
-                            isCompact: true
-                        )
-                    }
+                    let meta = hoverActionMeta(isRunning: isRunning)
+                    CardHoverActionVeil(
+                        symbol: meta.symbol,
+                        label: meta.label,
+                        foregroundColor: fgColor,
+                        backgroundColor: bgColor,
+                        cornerRadius: cornerRadius,
+                        isCompact: true
+                    )
+                    .opacity(showCompactHoverVeil ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showCompactHoverVeil)
                 }
             }
         }
@@ -777,7 +783,7 @@ struct DedicatedCardView: View {
 
     private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
         guard let start = resizeStartFrame else { return }
-        let shouldSnap = !shiftHeld
+        let shouldSnap = shiftHeld
         if store.isShiftSnappingActive != shouldSnap {
             store.isShiftSnappingActive = shouldSnap
         }
@@ -801,12 +807,12 @@ struct DedicatedCardView: View {
         dragStartOrigin = displayFrame.origin
         store.activeDescriptionCardId = nil
         store.bringCardToFront(cardId: card.id)
-        let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+        let shouldSnap = NSEvent.modifierFlags.contains(.shift)
         store.isShiftSnappingActive = shouldSnap
         let cardSize = displayFrame.size
         store.activeShiftDragHandler = { shiftHeld in
             guard dragState.isDragging, let raw = rawDragOrigin else { return }
-            let nextSnapEnabled = !shiftHeld
+            let nextSnapEnabled = shiftHeld
             if store.isShiftSnappingActive != nextSnapEnabled {
                 store.isShiftSnappingActive = nextSnapEnabled
             }
@@ -828,7 +834,7 @@ struct DedicatedCardView: View {
         guard let start = dragStartOrigin else { return }
         let rawOrigin = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
         rawDragOrigin = rawOrigin
-        let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+        let shouldSnap = NSEvent.modifierFlags.contains(.shift)
         if store.isShiftSnappingActive != shouldSnap {
             store.isShiftSnappingActive = shouldSnap
         }

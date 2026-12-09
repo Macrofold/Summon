@@ -2037,5 +2037,108 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(exported.status).toBe(200);
     const exportedProfiles = exported.json.profiles as Array<Record<string, unknown>>;
     expect(exportedProfiles[0].themeSettings).toEqual(updatedTheme);
+
+    // Spatial Zone push/pull + concurrent field-level merge of `zoneDescription` and `appearance`
+    const zoneId = '50000000-0000-4000-8000-000000000201';
+    const createZoneRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '50000000-0000-4000-8000-000000000202',
+            entityType: 'zone',
+            entityId: zoneId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title', 'zoneDescription', 'tint', 'appearance', 'frame', 'minimized'],
+            payload: {
+              profileId: wsId,
+              title: 'Focus Cluster',
+              zoneDescription: 'Initial notes',
+              tint: 'blue',
+              surfaceStyle: 'frosted_blur',
+              expandedFrame: { x: 40, y: 40, width: 420, height: 300 },
+              collapsedFrame: { x: 40, y: 40, width: 120, height: 120 },
+              isMinimized: false,
+              minimizedCardIds: [],
+              zIndex: 1
+            }
+          }
+        ]
+      }
+    });
+    expect(createZoneRes.status).toBe(200);
+
+    // Device A updates description while Device B concurrently switches to clean_flat + custom Light/Dark colors at baseRev 1
+    const descRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '50000000-0000-4000-8000-000000000203',
+            entityType: 'zone',
+            entityId: zoneId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 1000).toISOString(),
+            changedFields: ['zoneDescription'],
+            payload: { profileId: wsId, zoneDescription: 'Updated on Mac' }
+          }
+        ]
+      }
+    });
+    expect(descRes.status).toBe(200);
+
+    const appRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-theme',
+      deviceId: devB,
+      body: {
+        mutations: [
+          {
+            mutationId: '50000000-0000-4000-8000-000000000204',
+            entityType: 'zone',
+            entityId: zoneId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 2000).toISOString(),
+            changedFields: ['appearance'],
+            payload: {
+              profileId: wsId,
+              surfaceStyle: 'clean_flat',
+              backgroundColorHex: '#EEF2FF',
+              foregroundColorHex: '#1E1B4B',
+              darkBackgroundColorHex: '#1E1B4B',
+              darkForegroundColorHex: '#EEF2FF',
+              colorPresetId: null
+            }
+          }
+        ]
+      }
+    });
+    expect(appRes.status).toBe(200);
+
+    const pullZonesRes = await h.request({
+      method: 'GET',
+      path: '/v1/sync/pull',
+      query: { cursor: '0', limit: '50' },
+      token: 'tok-theme',
+      deviceId: devA
+    });
+    expect(pullZonesRes.status).toBe(200);
+    const pulledZones = (pullZonesRes.json.changes as { zones: Array<Record<string, unknown>> }).zones;
+    expect(pulledZones).toHaveLength(1);
+    expect(pulledZones[0].zoneDescription).toBe('Updated on Mac');
+    expect(pulledZones[0].surfaceStyle).toBe('clean_flat');
+    expect(pulledZones[0].backgroundColorHex).toBe('#EEF2FF');
+    expect(pulledZones[0].darkForegroundColorHex).toBe('#EEF2FF');
   });
 });

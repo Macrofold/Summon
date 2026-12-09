@@ -349,6 +349,7 @@ export const IPC_CHANNELS = {
   OVERLAY_PEEK_STATE_CHANGED: 'overlay:peekStateChanged',
   OVERLAY_OPEN_CARD_EDITOR: 'overlay:openCardEditor',
   PIN_TOGGLE: 'pin:toggle',
+  PIN_FOCUS: 'pin:focus',
   PIN_SET_OPACITY: 'pin:setOpacity',
   PIN_SET_CLICK_THROUGH: 'pin:setClickThrough',
   PIN_SET_HIDE_CAPTURE: 'pin:setHideCapture',
@@ -664,6 +665,7 @@ export interface SummonPreloadAPI {
   onOverlayPeekStateChanged(listener: (payload: { peeking: boolean }) => void): () => void;
   onOverlayOpenCardEditor(listener: (cardId: string) => void): () => void;
   pinToggle(cardId: string): Promise<{ ok: boolean; pinned?: boolean; error?: string }>;
+  pinFocus(cardId: string): Promise<boolean>;
   pinSetOpacity(cardId: string, opacity: number): Promise<void>;
   pinSetClickThrough(cardId: string, enabled: boolean): Promise<void>;
   pinSetHideCapture(cardId: string, hidden: boolean): Promise<void>;

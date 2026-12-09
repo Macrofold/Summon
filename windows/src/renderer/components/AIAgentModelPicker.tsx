@@ -238,7 +238,7 @@ export const AIAgentModelPicker: React.FC<AIAgentModelPickerProps> = ({
             position: 'absolute',
             left: 0,
             ...(variant === 'compactPill' ? { bottom: 'calc(100% + 6px)' } : { top: 'calc(100% + 6px)' }),
-            width: 420,
+            width: variant === 'formField' ? 'min(420px, 100%)' : 420,
             maxWidth: 'calc(100vw - 32px)',
             zIndex: 960,
             display: 'flex',

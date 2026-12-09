@@ -204,7 +204,10 @@ function rebuildTrayMenu(): void {
     ...pinnedMenuSection,
     {
       label: 'Settings…',
-      click: () => settingsWindow?.open(),
+      click: () => {
+        settingsWindow?.setAboveOverlay(Boolean(overlay?.isVisible()));
+        settingsWindow?.open();
+      },
     },
     {
       label: 'Show App in Taskbar',
@@ -257,10 +260,14 @@ if (process.defaultApp && process.argv.length >= 2) {
 function handleSummonDeepLink(urlString: string): void {
   if (!syncCoordinator) return;
   void syncCoordinator.handleDeepLinkUrl(urlString, {
-    openSettings: (tab) => settingsWindow?.open(tab),
+    openSettings: (tab) => {
+      settingsWindow?.setAboveOverlay(Boolean(overlay?.isVisible()));
+      settingsWindow?.open(tab);
+    },
     revealApp: () => {
       const existingSettings = settingsWindow?.getWindow();
       if (existingSettings && existingSettings.isVisible()) {
+        settingsWindow?.setAboveOverlay(Boolean(overlay?.isVisible()));
         settingsWindow?.open('account');
       } else {
         overlay?.show(getOwnHwnds());
@@ -389,9 +396,15 @@ app.whenReady().then(() => {
       },
     onShown: () => {
       browserManager?.onOverlayShown();
+      pinnedManager?.setOverlayModalActive(Boolean(overlay?.getHasOpenInteractiveUI()));
+      settingsWindow?.setAboveOverlay(true);
       syncCoordinator?.triggerOverlayShownSync();
     },
-    onHidden: () => browserManager?.onOverlayHidden(),
+    onHidden: () => {
+      browserManager?.onOverlayHidden();
+      pinnedManager?.setOverlayModalActive(false);
+      settingsWindow?.setAboveOverlay(false);
+    },
   });
 
   pinnedManager = new PinnedWindowManager({
@@ -621,8 +634,14 @@ app.whenReady().then(() => {
       if (workspace && card.profileId !== workspace.getActiveProfileId()) {
         workspace.applyMutation({ type: 'switchProfile', profileId: card.profileId });
       }
-      overlay?.show(getOwnHwnds());
-      sendToOverlayWindow(IPC_CHANNELS.OVERLAY_OPEN_CARD_EDITOR, cardId);
+      overlay?.setHasOpenInteractiveUI(true);
+      pinnedManager?.setOverlayModalActive(true);
+      overlay?.show(getOwnHwnds(), {
+        skipAutoProfileSwitch: true,
+        onPresented: () => {
+          sendToOverlayWindow(IPC_CHANNELS.OVERLAY_OPEN_CARD_EDITOR, cardId);
+        },
+      });
     },
   });
 

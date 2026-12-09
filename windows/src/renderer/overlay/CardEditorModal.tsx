@@ -1,36 +1,30 @@
-// Shared movable & 8-edge-resizable Card Editor Modal supporting Snippet (TipTap @ pills + backlinks),
-// Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
+// Shared movable & 8-edge-resizable Card Editor built on the unified `InspectorShell`,
+// `ElementIdentitySection`, `CollapsibleSection`, and `ElementColorAppearanceSection` hierarchy.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ALL_CARD_COLOR_PRESETS_WITH_DEFAULT,
-  PRESET_THEME_DEFAULT,
-  isLowContrast,
-} from '../../shared/colorPalette';
-import { adaptedEditorFrame, clampedSnappedOrigin } from '../../shared/geometryAdapter';
 import { resolveCardColorsForTheme } from '../../shared/themes';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
-import { CARD_TYPE_META, LabelMode, StoredRect, cardDisplayTitle } from '../../shared/types';
+import { CARD_TYPE_META, LabelMode, cardDisplayTitle } from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
-import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { SnippetEditor } from './SnippetEditor';
 import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
 import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
+import { InspectorShell } from './inspector/InspectorShell';
+import {
+  CollapsibleSection,
+  ElementColorAppearanceSection,
+  ElementIdentitySection,
+} from './inspector/InspectorSections';
 
 export const CardEditorModal: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const card = useCanvasStore((s) => (s.editingCardId ? s.cardsById[s.editingCardId] : undefined));
   const cardsById = useCanvasStore((s) => s.cardsById);
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
-  const usableSize = useCanvasStore((s) => s.usableSize);
-  const storedEditorFrame = useCanvasStore((s) => s.settings.editorFrame);
-  const activeEditorAnchorFrame = useCanvasStore((s) => s.activeEditorAnchorFrame);
-  const clearActiveEditorAnchorFrame = useCanvasStore((s) => s.clearActiveEditorAnchorFrame);
-  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const drafts = useCanvasStore((s) => s.local.drafts);
   const localOverride = useCanvasStore((s) =>
     s.editingCardId ? s.local.cardLocalOverrides[s.editingCardId] : undefined
@@ -39,7 +33,7 @@ export const CardEditorModal: React.FC = () => {
   const restoreCaretPos = useCanvasStore((s) => s.editorRestoreCaretPos);
 
   const mutate = useCanvasStore((s) => s.mutate);
-  const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
+  const closeInspector = useCanvasStore((s) => s.closeInspector);
   const navigateEditorBack = useCanvasStore((s) => s.navigateEditorBack);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const expandBrowserCard = useCanvasStore((s) => s.expandBrowserCard);
@@ -48,9 +42,6 @@ export const CardEditorModal: React.FC = () => {
   const showToast = useCanvasStore((s) => s.showToast);
   const resolvedTheme = useResolvedTheme();
 
-  const panelElRef = useRef<HTMLDivElement | null>(null);
-  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
-  const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const snippetInsertTextRef = useRef<((text: string) => void) | null>(null);
   const [titleInput, setTitleInput] = useState('');
   const titleFocusedRef = useRef(false);
@@ -59,16 +50,6 @@ export const CardEditorModal: React.FC = () => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [availableShells, setAvailableShells] = useState<AvailableShellInfo[]>([]);
   const [termResolution, setTermResolution] = useState<ResolvedTerminalConfigResponse | null>(null);
-
-  const dragRef = useRef<{
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-    width: number;
-    height: number;
-    latest: StoredRect | null;
-  } | null>(null);
   const lastResolvedCardIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -151,27 +132,9 @@ export const CardEditorModal: React.FC = () => {
     return getSortedBacklinksForCard(card.id, backlinksByTarget, cardsById);
   }, [card, backlinksByTarget, cardsById]);
 
-  const adapted = adaptedEditorFrame(activeEditorAnchorFrame ?? storedEditorFrame, usableSize);
-
-  useEffect(() => {
-    const pending = pendingCommitFrameRef.current;
-    if (!pending) return;
-    if (
-      Math.abs(adapted.x - pending.x) < 1 &&
-      Math.abs(adapted.y - pending.y) < 1 &&
-      Math.abs(adapted.width - pending.width) < 1 &&
-      Math.abs(adapted.height - pending.height) < 1
-    ) {
-      pendingCommitFrameRef.current = null;
-      setLiveFrame(null);
-    }
-  }, [adapted.x, adapted.y, adapted.width, adapted.height]);
-
   if (!editingCardId || !card) return null;
 
-  const activeFrame = liveFrame ?? adapted;
   const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
-  const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
 
   const handleTitleChange = (val: string) => {
     setTitleInput(val);
@@ -218,208 +181,60 @@ export const CardEditorModal: React.FC = () => {
     });
   };
 
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: activeFrame.x,
-      originY: activeFrame.y,
-      width: activeFrame.width,
-      height: activeFrame.height,
-      latest: null,
-    };
-  };
-
-  const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
-    const clamped = clampedSnappedOrigin(
-      {
-        x: drag.originX + (e.clientX - drag.startX),
-        y: drag.originY + (e.clientY - drag.startY),
-      },
-      { width: drag.width, height: drag.height },
-      usableSize,
-      shouldSnap,
-      12
-    );
-    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
-    drag.latest = next;
-    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
-    // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
-    if (panelElRef.current) {
-      panelElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
-    }
-  };
-
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    dragRef.current = null;
-    setActiveSnapGuide(null);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-    if (drag.latest) {
-      const committed = drag.latest;
-      clearActiveEditorAnchorFrame();
-      pendingCommitFrameRef.current = committed;
-      setLiveFrame(committed);
-      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: committed } }).then((res) => {
-        if (!res.ok && pendingCommitFrameRef.current === committed) {
-          pendingCommitFrameRef.current = null;
-          setLiveFrame(null);
-        }
-      });
-    } else {
-      setLiveFrame(null);
-    }
-  };
-
-  const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    setActiveSnapGuide(null);
-    if (panelElRef.current) {
-      panelElRef.current.style.transform = `translate3d(${adapted.x}px, ${adapted.y}px, 0)`;
-    }
-    setLiveFrame(null);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-  };
-
   return (
-    <div
-      ref={panelElRef}
-      className="summon-panel"
-      style={{
-        position: 'absolute',
-        left: 0,
-        top: 0,
-        transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
-        width: activeFrame.width,
-        height: activeFrame.height,
-        zIndex: 620,
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        boxShadow: '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)',
-      }}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        useCanvasStore.getState().focusSurface({ kind: 'cardEditor', cardId: card.id });
-      }}
+    <InspectorShell
+      surface={{ kind: 'cardEditor', cardId: card.id }}
+      headerTitle="Edit Card"
+      typeBadgeLabel={CARD_TYPE_META[card.cardType].displayName}
+      headerIcon={
+        <IconGlyph
+          symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+          fallbackCardType={card.cardType}
+          size={15}
+          style={{ color: 'var(--accent)' }}
+        />
+      }
+      leadingHeader={
+        editorBackStack.length > 0 ? (
+          <button
+            type="button"
+            className="summon-btn"
+            onClick={navigateEditorBack}
+            style={{ padding: '3px 8px', fontSize: 12 }}
+          >
+            <IconGlyph lucideName="ChevronLeft" size={14} />
+            Back
+          </button>
+        ) : undefined
+      }
+      deleteLabel="Delete Card"
+      onDelete={() => setDeleteConfirmCardId(card.id)}
+      footerCenter={<TokenMetricsFooter card={card} />}
+      onClose={closeInspector}
     >
-      {/* Draggable Header */}
-      <div
-        style={{
-          height: 44,
-          padding: '0 12px',
-          background: 'var(--bg-header)',
-          borderBottom: '1px solid var(--border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          cursor: 'grab',
-          flexShrink: 0,
+      {/* Shared Title & Description */}
+      <ElementIdentitySection
+        titleLabel="Title (optional)"
+        titlePlaceholder={`Optional title (defaults to ${CARD_TYPE_META[card.cardType].displayName} in lists)…`}
+        titleValue={titleInput}
+        onTitleChange={handleTitleChange}
+        onTitleFocus={() => {
+          titleFocusedRef.current = true;
         }}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={cancelDrag}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {editorBackStack.length > 0 && (
-            <button
-              type="button"
-              className="summon-btn"
-              onClick={navigateEditorBack}
-              style={{ padding: '3px 8px', fontSize: 12 }}
-            >
-              <IconGlyph lucideName="ChevronLeft" size={14} />
-              Back
-            </button>
-          )}
-          <IconGlyph
-            symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
-            fallbackCardType={card.cardType}
-            size={15}
-            style={{ color: 'var(--accent)' }}
-          />
-          <strong style={{ fontSize: 13.5, fontFamily: 'var(--font-title)' }}>
-            Edit {CARD_TYPE_META[card.cardType].displayName} Card
-          </strong>
-        </div>
-
-        <button
-          type="button"
-          className="summon-icon-btn"
-          title="Close editor (Esc)"
-          onClick={closeCardEditor}
-        >
-          <IconGlyph lucideName="X" size={16} />
-        </button>
-      </div>
-
-      {/* Scrollable Editor Body */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: 14,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
+        onTitleBlur={() => {
+          titleFocusedRef.current = false;
         }}
-      >
-        {/* Title & Description */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Title (optional)
-            </span>
-            <input
-              className="summon-input"
-              value={titleInput}
-              onFocus={() => {
-                titleFocusedRef.current = true;
-              }}
-              onBlur={() => {
-                titleFocusedRef.current = false;
-              }}
-              onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder={`Optional title (defaults to ${CARD_TYPE_META[card.cardType].displayName} in lists)…`}
-            />
-          </label>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Description (optional hover preview &amp; search)
-            </span>
-            <input
-              className="summon-input"
-              value={card.cardDescription}
-              onChange={(e) =>
-                void mutate({
-                  type: 'updateCard',
-                  cardId: card.id,
-                  patch: { cardDescription: e.target.value },
-                })
-              }
-              placeholder="Short explanation shown on hover and inside @ references…"
-            />
-          </label>
-        </div>
+        descriptionLabel="Description (optional hover preview & search)"
+        descriptionPlaceholder="Short explanation shown on hover and inside @ references…"
+        descriptionValue={card.cardDescription}
+        onDescriptionChange={(val) =>
+          void mutate({
+            type: 'updateCard',
+            cardId: card.id,
+            patch: { cardDescription: val },
+          })
+        }
+      />
 
         {/* Type-Specific Content Section */}
         {card.cardType === 'snippet' && (
@@ -693,7 +508,7 @@ export const CardEditorModal: React.FC = () => {
                 type="button"
                 className="summon-btn primary"
                 onClick={async () => {
-                  closeCardEditor();
+                  closeInspector();
                   await expandBrowserCard(card.id);
                 }}
               >
@@ -770,329 +585,134 @@ export const CardEditorModal: React.FC = () => {
           </div>
         )}
 
-        {/* Visual Label & Colors Section (collapsed by default so editing stays calm & focused) */}
-        <div
-          style={{
-            borderTop: '1px solid var(--border)',
-            paddingTop: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          <button
-            type="button"
-            className="summon-btn"
-            style={{
-              justifyContent: 'space-between',
-              padding: '5px 9px',
-              fontSize: 12,
-              background: 'var(--bg-subtle)',
-            }}
-            onClick={() => setAppearanceExpanded((o) => !o)}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-              <IconGlyph lucideName="Palette" size={13} />
-              Appearance (Label &amp; Colors)
-            </span>
-            <IconGlyph lucideName={appearanceExpanded ? 'ChevronUp' : 'ChevronDown'} size={13} />
-          </button>
-
-          {appearanceExpanded && (
-            <>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 5 }}>
-              {(['text', 'icon', 'image'] as LabelMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`summon-btn${card.labelMode === mode ? ' primary' : ''}`}
-                  style={{ padding: '4px 9px', fontSize: 12, textTransform: 'capitalize' }}
-                  onClick={() => {
-                    if (mode === 'image' && !card.imageAssetId) {
-                      void handlePickImage();
-                    } else {
-                      void mutate({ type: 'updateCard', cardId: card.id, patch: { labelMode: mode } });
-                    }
-                  }}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-
-            {card.labelMode !== 'text' && (
-              <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={card.showTitleOnCard}
-                  onChange={(e) =>
-                    void mutate({
-                      type: 'updateCard',
-                      cardId: card.id,
-                      patch: { showTitleOnCard: e.target.checked },
-                    })
+      {/* Visual Label & Colors Section (collapsed by default so editing stays calm & focused) */}
+      <CollapsibleSection
+        title="Appearance (Label & Colors)"
+        iconName="Palette"
+        expanded={appearanceExpanded}
+        onToggle={() => setAppearanceExpanded((o) => !o)}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 5 }}>
+            {(['text', 'icon', 'image'] as LabelMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`summon-btn${card.labelMode === mode ? ' primary' : ''}`}
+                style={{ padding: '4px 9px', fontSize: 12, textTransform: 'capitalize' }}
+                onClick={() => {
+                  if (mode === 'image' && !card.imageAssetId) {
+                    void handlePickImage();
+                  } else {
+                    void mutate({ type: 'updateCard', cardId: card.id, patch: { labelMode: mode } });
                   }
-                />
-                Show title
-              </label>
-            )}
+                }}
+              >
+                {mode}
+              </button>
+            ))}
           </div>
 
-          {card.labelMode === 'icon' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {card.labelMode !== 'text' && (
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={card.showTitleOnCard}
+                onChange={(e) =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { showTitleOnCard: e.target.checked },
+                  })
+                }
+              />
+              Show title
+            </label>
+          )}
+        </div>
+
+        {card.labelMode === 'icon' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <button
+              type="button"
+              className="summon-btn"
+              onClick={() => setSymbolPickerOpen((o) => !o)}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <IconGlyph symbolName={card.symbolName} fallbackCardType={card.cardType} size={15} />
+              {symbolPickerOpen ? 'Hide Icon Picker' : 'Choose Icon (142 curated)…'}
+            </button>
+            {symbolPickerOpen && (
+              <SymbolPicker
+                selectedSymbol={card.symbolName}
+                onSelect={(symbolName) => {
+                  void mutate({ type: 'updateCard', cardId: card.id, patch: { symbolName } });
+                  setSymbolPickerOpen(false);
+                }}
+                onClose={() => setSymbolPickerOpen(false)}
+              />
+            )}
+          </div>
+        )}
+
+        {card.labelMode === 'image' && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="summon-btn" onClick={() => void handlePickImage()}>
+              Choose Label Image…
+            </button>
+            {card.imageAssetId && (
               <button
                 type="button"
                 className="summon-btn"
-                onClick={() => setSymbolPickerOpen((o) => !o)}
-                style={{ alignSelf: 'flex-start' }}
+                onClick={() =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { labelMode: 'text', imageAssetId: null },
+                  })
+                }
               >
-                <IconGlyph symbolName={card.symbolName} fallbackCardType={card.cardType} size={15} />
-                {symbolPickerOpen ? 'Hide Icon Picker' : 'Choose Icon (142 curated)…'}
+                Remove Image
               </button>
-              {symbolPickerOpen && (
-                <SymbolPicker
-                  selectedSymbol={card.symbolName}
-                  onSelect={(symbolName) => {
-                    void mutate({ type: 'updateCard', cardId: card.id, patch: { symbolName } });
-                    setSymbolPickerOpen(false);
-                  }}
-                  onClose={() => setSymbolPickerOpen(false)}
-                />
-              )}
-            </div>
-          )}
-
-          {card.labelMode === 'image' && (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="summon-btn" onClick={() => void handlePickImage()}>
-                Choose Label Image…
-              </button>
-              {card.imageAssetId && (
-                <button
-                  type="button"
-                  className="summon-btn"
-                  onClick={() =>
-                    void mutate({
-                      type: 'updateCard',
-                      cardId: card.id,
-                      patch: { labelMode: 'text', imageAssetId: null },
-                    })
-                  }
-                >
-                  Remove Image
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Curated Adaptive Light/Dark Card Color Presets (Default follows profile theme) */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            {ALL_CARD_COLOR_PRESETS_WITH_DEFAULT.map((preset) => {
-              const isThemeDefault = preset.id === PRESET_THEME_DEFAULT.id;
-              const selected = card.colorPresetId === preset.id;
-              const swatchBg = isThemeDefault
-                ? resolvedTheme.palette.panelSurfaceHex
-                : resolvedTheme.isDark
-                  ? (preset.darkBackgroundHex ?? preset.backgroundHex)
-                  : preset.backgroundHex;
-              const swatchFg = isThemeDefault
-                ? resolvedTheme.palette.textPrimaryHex
-                : resolvedTheme.isDark
-                  ? (preset.darkForegroundHex ?? preset.foregroundHex)
-                  : preset.foregroundHex;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  title={isThemeDefault ? 'Default (follows profile theme)' : preset.name}
-                  onClick={() =>
-                    void mutate({
-                      type: 'updateCard',
-                      cardId: card.id,
-                      patch: {
-                        backgroundColorHex: preset.backgroundHex,
-                        foregroundColorHex: preset.foregroundHex,
-                        darkBackgroundColorHex: isThemeDefault ? null : (preset.darkBackgroundHex ?? null),
-                        darkForegroundColorHex: isThemeDefault ? null : (preset.darkForegroundHex ?? null),
-                        colorPresetId: preset.id,
-                      },
-                    })
-                  }
-                  style={{
-                    minWidth: isThemeDefault ? 54 : 24,
-                    height: 24,
-                    padding: isThemeDefault ? '0 7px' : 0,
-                    borderRadius: 7,
-                    background: swatchBg,
-                    border: selected ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: swatchFg,
-                    fontSize: 10,
-                    fontWeight: 700,
-                  }}
-                >
-                  {isThemeDefault ? 'Default' : 'A'}
-                </button>
-              );
-            })}
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, marginLeft: 4 }}>
-              {resolvedTheme.isDark ? 'Dark BG' : 'Light BG'}
-              <input
-                type="color"
-                value={resolvedColors.backgroundHex}
-                onChange={(e) => {
-                  const wasDefault = card.colorPresetId === PRESET_THEME_DEFAULT.id;
-                  void mutate({
-                    type: 'updateCard',
-                    cardId: card.id,
-                    patch: resolvedTheme.isDark
-                      ? {
-                          ...(wasDefault
-                            ? {
-                                backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex,
-                                foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex,
-                              }
-                            : {}),
-                          darkBackgroundColorHex: e.target.value,
-                          colorPresetId: null,
-                        }
-                      : {
-                          ...(wasDefault ? { foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex } : {}),
-                          backgroundColorHex: e.target.value,
-                          colorPresetId: null,
-                        },
-                  });
-                }}
-                style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
-              />
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-              {resolvedTheme.isDark ? 'Dark Text' : 'Light Text'}
-              <input
-                type="color"
-                value={resolvedColors.foregroundHex}
-                onChange={(e) => {
-                  const wasDefault = card.colorPresetId === PRESET_THEME_DEFAULT.id;
-                  void mutate({
-                    type: 'updateCard',
-                    cardId: card.id,
-                    patch: resolvedTheme.isDark
-                      ? {
-                          ...(wasDefault
-                            ? {
-                                backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex,
-                                foregroundColorHex: resolvedTheme.theme.light.textPrimaryHex,
-                                darkBackgroundColorHex: resolvedTheme.theme.dark.panelSurfaceHex,
-                              }
-                            : {}),
-                          darkForegroundColorHex: e.target.value,
-                          colorPresetId: null,
-                        }
-                      : {
-                          ...(wasDefault ? { backgroundColorHex: resolvedTheme.theme.light.panelSurfaceHex } : {}),
-                          foregroundColorHex: e.target.value,
-                          colorPresetId: null,
-                        },
-                  });
-                }}
-                style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
-              />
-            </label>
+            )}
           </div>
+        )}
 
-          {lowContrast && (
-            <div style={{ fontSize: 11.5, color: '#fbbf24' }}>
-              Low text contrast (&lt; 4.5:1 WCAG AA). Consider choosing a darker ink or lighter background.
-            </div>
-          )}
-            </>
-          )}
-        </div>
-
-        {/* Version History (Collapsible) */}
-        <div
-          style={{
-            borderTop: '1px solid var(--border)',
-            paddingTop: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
+        {/* Shared Curated Light/Dark Color Presets & Pickers */}
+        <ElementColorAppearanceSection
+          colorPresetId={card.colorPresetId}
+          resolvedColors={resolvedColors}
+          resolvedTheme={resolvedTheme}
+          onPatchColors={(patch) => {
+            const cardPatch: Partial<typeof card> = {};
+            if (typeof patch.backgroundColorHex === 'string') cardPatch.backgroundColorHex = patch.backgroundColorHex;
+            if (typeof patch.foregroundColorHex === 'string') cardPatch.foregroundColorHex = patch.foregroundColorHex;
+            if (patch.darkBackgroundColorHex !== undefined) cardPatch.darkBackgroundColorHex = patch.darkBackgroundColorHex;
+            if (patch.darkForegroundColorHex !== undefined) cardPatch.darkForegroundColorHex = patch.darkForegroundColorHex;
+            if (patch.colorPresetId !== undefined) cardPatch.colorPresetId = patch.colorPresetId;
+            void mutate({ type: 'updateCard', cardId: card.id, patch: cardPatch });
           }}
-        >
-          <button
-            type="button"
-            className="summon-btn"
-            style={{ alignSelf: 'flex-start', padding: '4px 9px', fontSize: 12 }}
-            onClick={() => setHistoryOpen((o) => !o)}
-          >
-            <IconGlyph lucideName="Clock" size={14} />
-            {historyOpen ? 'Hide Version History' : 'Version History…'}
-          </button>
-          {historyOpen && (
-            <CardVersionHistoryList
-              cardId={card.id}
-              currentCard={card}
-              cardsById={cardsById}
-              onRestored={() => {
-                const refreshed = useCanvasStore.getState().cardsById[card.id];
-                if (refreshed) setTitleInput(refreshed.title);
-                showToast(`Restored previous version of “${cardDisplayTitle(refreshed ?? card)}”.`, 'info');
-              }}
-            />
-          )}
-        </div>
-      </div>
+        />
+      </CollapsibleSection>
 
-      {/* Footer Bar */}
-      <div
-        style={{
-          padding: '10px 14px',
-          background: 'var(--bg-header)',
-          borderTop: '1px solid var(--border)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexShrink: 0,
-        }}
+      {/* Version History (Collapsible) */}
+      <CollapsibleSection
+        title="Version History"
+        iconName="Clock"
+        expanded={historyOpen}
+        onToggle={() => setHistoryOpen((o) => !o)}
       >
-        <button
-          type="button"
-          className="summon-btn danger"
-          onClick={() => {
-            setDeleteConfirmCardId(card.id);
+        <CardVersionHistoryList
+          cardId={card.id}
+          currentCard={card}
+          cardsById={cardsById}
+          onRestored={() => {
+            const refreshed = useCanvasStore.getState().cardsById[card.id];
+            if (refreshed) setTitleInput(refreshed.title);
+            showToast(`Restored previous version of “${cardDisplayTitle(refreshed ?? card)}”.`, 'info');
           }}
-        >
-          Delete Card
-        </button>
-
-        <TokenMetricsFooter card={card} />
-
-        <button type="button" className="summon-btn primary" onClick={closeCardEditor}>
-          Done
-        </button>
-      </div>
-
-      <EdgeResizeOverlay
-        frame={activeFrame}
-        minSize={{ width: 420, height: 440 }}
-        usableSize={usableSize}
-        onResizePreview={(next) => setLiveFrame(next)}
-        onResizeCommit={(final) => {
-          clearActiveEditorAnchorFrame();
-          pendingCommitFrameRef.current = final;
-          setLiveFrame(final);
-          void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } }).then((res) => {
-            if (!res.ok && pendingCommitFrameRef.current === final) {
-              pendingCommitFrameRef.current = null;
-              setLiveFrame(null);
-            }
-          });
-        }}
-      />
-    </div>
+        />
+      </CollapsibleSection>
+    </InspectorShell>
   );
 };

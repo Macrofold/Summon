@@ -284,6 +284,8 @@ struct InlineMergeTagFillerPopover: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .summonTooltip("Cancel", subtitle: "Esc")

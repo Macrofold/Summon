@@ -13,11 +13,16 @@ import {
 } from '../../shared/themes';
 import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
+import { ModalBackdrop } from '../components/OverlayPrimitives';
 import { WorkspaceTrashPanel } from '../components/SyncAndHistoryViews';
 import { ThemeStudio, ThemeStudioRoute } from '../components/ThemeStudio';
-import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
+import {
+  getSortedBacklinksForCard,
+  selectHasOpenFrontOverlayUI,
+  useCanvasStore,
+} from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
-import { CardEditorModal } from './CardEditorModal';
+import { CanvasInspectorModal } from './inspector/CanvasInspectorModal';
 import { CardTypePickerModal } from './CardTypePickerModal';
 import { DedicatedCard } from './DedicatedCard';
 import { ExpandedBrowserChrome } from './ExpandedBrowserChrome';
@@ -48,20 +53,12 @@ const ThemePopoverOverlay: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       : 'min(640px, 86vh)';
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 840,
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        padding: '48px 24px 24px',
-        background: 'rgba(0,0,0,0.22)',
-      }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalBackdrop
+      zIndex={840}
+      background="rgba(0,0,0,0.22)"
+      alignItems="flex-start"
+      padding="48px 24px 24px"
+      onDismiss={onClose}
     >
       <div
         className="summon-panel"
@@ -75,40 +72,45 @@ const ThemePopoverOverlay: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       >
         <ThemeStudio compact onClose={onClose} onRouteChange={setRoute} />
       </div>
-    </div>
+    </ModalBackdrop>
   );
 };
 
-/** GPU-tiled subtle 16-pt alignment grid & snap crosshair (visible only while actively snapping; Shift disables!). */
+/** GPU-tiled 16-pt alignment grid & snap crosshair (visible while holding Shift; fluid movement by default). */
 const ShiftGridCanvasLayer: React.FC = () => {
+  const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const activeSnapGuide = useCanvasStore((s) => s.activeSnapGuide);
 
-  if (activeSnapGuide === null) return null;
+  if (!shiftHeld && activeSnapGuide === null) return null;
 
   return (
     <div className="shift-grid-layer" aria-hidden="true">
-      <div
-        style={{
-          position: 'fixed',
-          left: activeSnapGuide.x,
-          top: 0,
-          bottom: 0,
-          width: 0,
-          borderLeft: '1px dashed var(--accent)',
-          opacity: 0.28,
-        }}
-      />
-      <div
-        style={{
-          position: 'fixed',
-          top: activeSnapGuide.y,
-          left: 0,
-          right: 0,
-          height: 0,
-          borderTop: '1px dashed var(--accent)',
-          opacity: 0.28,
-        }}
-      />
+      {activeSnapGuide !== null && (
+        <>
+          <div
+            style={{
+              position: 'fixed',
+              left: activeSnapGuide.x,
+              top: 0,
+              bottom: 0,
+              width: 0,
+              borderLeft: '1px dashed var(--accent)',
+              opacity: 0.6,
+            }}
+          />
+          <div
+            style={{
+              position: 'fixed',
+              top: activeSnapGuide.y,
+              left: 0,
+              right: 0,
+              height: 0,
+              borderTop: '1px dashed var(--accent)',
+              opacity: 0.6,
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };
@@ -145,7 +147,7 @@ const DedicatedCardsLayer: React.FC = () => {
 /** Layer 4: Isolated hover description popover so hovering cards never re-renders OverlayRoot. */
 const HoverDescriptionLayer: React.FC = () => {
   const hoveredCardId = useCanvasStore((s) => s.hoveredCardId);
-  const editingCardId = useCanvasStore((s) => s.editingCardId);
+  const hasActiveInspector = useCanvasStore((s) => s.editingTarget !== null);
   const usableSize = useCanvasStore((s) => s.usableSize);
   const hoveredCard = useCanvasStore((s) => (s.hoveredCardId ? s.cardsById[s.hoveredCardId] : undefined));
   const isHoveredPinned = useCanvasStore((s) =>
@@ -153,10 +155,10 @@ const HoverDescriptionLayer: React.FC = () => {
   );
 
   const hoverPopoverFrame = useMemo(() => {
-    if (!hoveredCard || isHoveredPinned || editingCardId || !hoveredCard.cardDescription.trim()) return null;
+    if (!hoveredCard || isHoveredPinned || hasActiveInspector || !hoveredCard.cardDescription.trim()) return null;
     const cardRect = adaptedCardFrame(hoveredCard.frame, usableSize);
     return floatingDescriptionFrame(cardRect, { width: Math.max(240, cardRect.width), height: 76 }, usableSize);
-  }, [hoveredCard, isHoveredPinned, editingCardId, usableSize]);
+  }, [hoveredCard, isHoveredPinned, hasActiveInspector, usableSize]);
 
   if (!hoveredCardId || !hoverPopoverFrame || !hoveredCard) return null;
   return (
@@ -189,28 +191,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
   const cardsById = useCanvasStore((s) => s.cardsById);
   const browserStatesByCardId = useCanvasStore((s) => s.browserStatesByCardId);
   const browserSnapshotsByCardId = useCanvasStore((s) => s.browserSnapshotsByCardId);
-  const isOccluded = useCanvasStore((s) =>
-    Boolean(
-      s.editingCardId ||
-        s.activeFillerSession ||
-        s.quickJumpOpen ||
-        s.openAITaskCardId ||
-        s.expandedTerminalCardIds.length > 0 ||
-        s.cardTypePickerOpen ||
-        s.profileModalOpen ||
-        s.starterBoardsModalOpen ||
-        (s.initialized && !s.onboardingDismissed && s.cardCount === 0) ||
-        s.themePopoverOpen ||
-        s.trashModalOpen ||
-        s.exportModalScope ||
-        s.importModalPayload ||
-        s.deleteConfirmCardId ||
-        s.filePreviewModalOpen ||
-        s.pendingLauncherConfirmCardId ||
-        s.activePlanLimitPrompt ||
-        s.browserClearConfirmCardId
-    )
-  );
+  const isOccluded = useCanvasStore(selectHasOpenFrontOverlayUI);
 
   const browserZOrder = useCanvasStore((s) => s.browserZOrder);
   const cardLocalOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
@@ -272,11 +253,16 @@ const ExpandedTerminalWindowSlot: React.FC<{ cardId: string; activeProfileId: st
 const ExpandedTerminalsLayer: React.FC = () => {
   const activeProfileId = useCanvasStore((s) => s.activeProfileId);
   const expandedTerminalCardIds = useCanvasStore((s) => s.expandedTerminalCardIds);
+  const cardLocalOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
+  const unpinnedExpandedIds = useMemo(
+    () => expandedTerminalCardIds.filter((id) => !cardLocalOverrides[id]?.pinnedState?.isPinned),
+    [expandedTerminalCardIds, cardLocalOverrides]
+  );
 
-  if (expandedTerminalCardIds.length === 0) return null;
+  if (unpinnedExpandedIds.length === 0) return null;
   return (
     <>
-      {expandedTerminalCardIds.map((id) => (
+      {unpinnedExpandedIds.map((id) => (
         <ExpandedTerminalWindowSlot key={id} cardId={id} activeProfileId={activeProfileId} />
       ))}
     </>
@@ -285,7 +271,11 @@ const ExpandedTerminalsLayer: React.FC = () => {
 
 /** Layer 8b: Floating AI Task Result & AI Chat Window (`EXP07`). */
 const AIWindowsLayer: React.FC = () => {
-  const aiTaskCard = useCanvasStore((s) => (s.openAITaskCardId ? s.cardsById[s.openAITaskCardId] ?? null : null));
+  const aiTaskCard = useCanvasStore((s) => {
+    const id = s.openAITaskCardId;
+    if (!id || s.local.cardLocalOverrides[id]?.pinnedState?.isPinned) return null;
+    return s.cardsById[id] ?? null;
+  });
   const setOpenAITaskCardId = useCanvasStore((s) => s.setOpenAITaskCardId);
 
   if (!aiTaskCard) return null;
@@ -637,7 +627,7 @@ export const OverlayRoot: React.FC = () => {
   const backdropBlurIntensity = activeProfileTheme.backdropBlurIntensity;
   const backdropTintLight = activeProfileTheme.backdropTintLight;
   const backdropTintDark = activeProfileTheme.backdropTintDark;
-  const editingCardId = useCanvasStore((s) => s.editingCardId);
+  const hasActiveInspector = useCanvasStore((s) => s.editingTarget !== null);
   const cardTypePickerOpen = useCanvasStore((s) => s.cardTypePickerOpen);
   const profileModalOpen = useCanvasStore((s) => s.profileModalOpen);
   const starterBoardsModalOpen = useCanvasStore((s) => s.starterBoardsModalOpen);
@@ -705,25 +695,7 @@ export const OverlayRoot: React.FC = () => {
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && !e.metaKey && !isInputFocused()) {
         const st = useCanvasStore.getState();
-        const hasOpenModal = Boolean(
-          st.deleteConfirmCardId ||
-            st.editingCardId ||
-            st.quickJumpOpen ||
-            st.cardTypePickerOpen ||
-            st.profileModalOpen ||
-            st.starterBoardsModalOpen ||
-            st.themePopoverOpen ||
-            st.trashModalOpen ||
-            st.exportModalScope ||
-            st.importModalPayload ||
-            st.activeFillerSession ||
-            st.pendingLauncherConfirmCardId ||
-            st.activePlanLimitPrompt ||
-            st.browserClearConfirmCardId ||
-            st.filePreviewModalOpen ||
-            st.openAITaskCardId ||
-            st.expandedTerminalCardIds.length > 0
-        );
+        const hasOpenModal = selectHasOpenFrontOverlayUI(st);
         if (!hasOpenModal && st.focusedSurface.kind === 'card') {
           e.preventDefault();
           st.setDeleteConfirmCardId(st.focusedSurface.cardId);
@@ -737,13 +709,15 @@ export const OverlayRoot: React.FC = () => {
           return;
         }
       }
-      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isInputFocused()) {
-        const lower = e.key.toLowerCase();
-        if (lower === 'k') {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        const st = useCanvasStore.getState();
+        if (st.quickJumpOpen || !isInputFocused()) {
           e.preventDefault();
-          setQuickJumpOpen(!useCanvasStore.getState().quickJumpOpen);
+          setQuickJumpOpen(!st.quickJumpOpen);
           return;
         }
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isInputFocused()) {
         const st = useCanvasStore.getState();
         if (e.key === '[' || e.key === ']') {
           if (st.profiles.length > 1) {
@@ -906,8 +880,8 @@ export const OverlayRoot: React.FC = () => {
       <ExpandedBrowsersLayer />
       <ExpandedTerminalsLayer />
 
-      {/* Layer 7: Shared Card Editor Modal */}
-      {editingCardId && <CardEditorModal />}
+      {/* Layer 7: Unified Canvas Element Inspector (Cards & Spatial Zones) */}
+      {hasActiveInspector && <CanvasInspectorModal />}
 
       {/* Layer 8: Quick-Jump, Inline Merge-Tag Filler, Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
       <div
@@ -962,7 +936,7 @@ export const OverlayRoot: React.FC = () => {
       <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
-      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && !hasAnyCards && !editingCardId)) && (
+      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && !hasAnyCards && !hasActiveInspector)) && (
         <OnboardingModal
           isFirstRun={!starterBoardsModalOpen}
           onDismiss={() => setStarterBoardsModalOpen(false)}
@@ -974,20 +948,7 @@ export const OverlayRoot: React.FC = () => {
       )}
 
       {trashModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 850,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'rgba(0,0,0,0.42)',
-          }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setTrashModalOpen(false);
-          }}
-        >
+        <ModalBackdrop zIndex={850} onDismiss={() => setTrashModalOpen(false)}>
           <div
             className="summon-panel"
             style={{
@@ -1020,7 +981,7 @@ export const OverlayRoot: React.FC = () => {
               onStatusToast={(msg, tone) => showToast(msg, tone)}
             />
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {/* Layer 9: Exchange Modals & Destructive Confirmations */}

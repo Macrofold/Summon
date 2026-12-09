@@ -105,7 +105,7 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
       const dy = sess.lastPointerY - sess.startPointerY;
       const { minSize: ms, usableSize: us, onResizePreview: preview, setActiveSnapGuide: setGuide } =
         latestPropsRef.current;
-      const shouldSnap = !state.shiftHeld;
+      const shouldSnap = state.shiftHeld;
       const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, ms, us, 8, shouldSnap);
       sess.latestFrame = next;
       preview(next);
@@ -122,7 +122,7 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
     sess.lastPointerY = e.clientY;
     const dx = e.clientX - sess.startPointerX;
     const dy = e.clientY - sess.startPointerY;
-    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+    const shouldSnap = Boolean(useCanvasStore.getState().shiftHeld || e.shiftKey);
     const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, minSize, usableSize, 8, shouldSnap);
     sess.latestFrame = next;
     onResizePreview(next);

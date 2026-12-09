@@ -131,12 +131,13 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        // Float cleanly 1 level above Summon's `.floating` OverlayPanel so pinning transitions in place without disappearing behind the canvas.
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        // CRITICAL: Set `isFloatingPanel = true` BEFORE setting `panel.level` — in AppKit, assigning
+        // `isFloatingPanel = true` resets `level` back to `.floating`, which would hide pinned cards behind OverlayPanel!
         panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -230,6 +231,31 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     public func unpinAll() {
         for id in Array(panelsByCardId.keys) {
             unpinCard(cardId: id)
+        }
+    }
+
+    /// Re-asserts all visible pinned card panels cleanly above Summon's full-screen overlay whenever Summon opens
+    /// (unless an overlay Card Editor or modal is currently in front, in which case pinned panels step behind it).
+    public func bringPinnedPanelsToFront() {
+        let shouldStepBehind = store.isOverlayVisible && (store.hasActiveEditor || store.hasActiveModalOrPopover)
+        syncPinnedPanelLevels(overlayHasFrontModalOrEditor: shouldStepBehind)
+    }
+
+    /// Keeps pinned panels above the desktop & canvas (`floating + 2`) during normal use, and steps them cleanly
+    /// behind `OverlayPanel` (`floating - 1`) while an overlay Card Editor or modal is open so nothing obscures it.
+    public func syncPinnedPanelLevels(overlayHasFrontModalOrEditor: Bool) {
+        let targetLevel = NSWindow.Level(
+            rawValue: overlayHasFrontModalOrEditor
+                ? NSWindow.Level.floating.rawValue - 1
+                : NSWindow.Level.floating.rawValue + 2
+        )
+        for panel in panelsByCardId.values where panel.isVisible {
+            if panel.level != targetLevel {
+                panel.level = targetLevel
+            }
+            if !overlayHasFrontModalOrEditor {
+                panel.orderFrontRegardless()
+            }
         }
     }
 
@@ -618,8 +644,9 @@ private final class PinnedFloatingTooltipPanelController {
                 backing: .buffered,
                 defer: false
             )
-            created.level = NSWindow.Level(rawValue: hostWindow.level.rawValue + 2)
+            // Set `isFloatingPanel = true` BEFORE `level` so AppKit does not reset `level` back to `.floating`!
             created.isFloatingPanel = true
+            created.level = NSWindow.Level(rawValue: hostWindow.level.rawValue + 2)
             created.hidesOnDeactivate = false
             created.ignoresMouseEvents = true
             created.isOpaque = false
@@ -680,6 +707,7 @@ private struct PinnedCardContentView: View {
     @State private var tooltipManager = SummonTooltipManager()
     @State private var tooltipWindow = PinnedFloatingTooltipPanelController()
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var card: Card? { store.cardsById[cardId] }
     private var pinState: PinnedCardLocalState {
@@ -729,9 +757,9 @@ private struct PinnedCardContentView: View {
                         } else {
                             let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             VStack(alignment: .leading, spacing: 0) {
-                                // Top Lumen drag bar clearing `[Icon] TYPE` + `PINNED` tag & right controls
+                                // Top Lumen drag bar clearing `[Icon] TYPE` & right controls (23pt + 8pt top padding)
                                 PinnedWindowDragHeaderView()
-                                    .frame(height: isCompact ? 24 : 28)
+                                    .frame(height: isCompact ? 28 : 34)
 
                                 // Only show title row when a title exists or user is actively editing it (no hover layout shift!)
                                 if hasTitle || isEditingTitle {
@@ -793,12 +821,9 @@ private struct PinnedCardContentView: View {
                                 PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
                                     .opacity((isPanelFocused || isHovering) ? 1.0 : 0.78)
                             }
-                            if !isCompact && geo.size.width >= 210 {
-                                SummonTagPill(text: "Pinned")
-                            }
                             if isHovering && !isEditingTitle && !isCompact
                                 && card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                && geo.size.width >= 250 {
+                                && geo.size.width >= 210 {
                                 Button {
                                     isEditingTitle = true
                                 } label: {
@@ -824,33 +849,22 @@ private struct PinnedCardContentView: View {
 
                         Spacer(minLength: 4)
 
-                        if (isHovering || card.cardType == .browser) && !isEditingTitle {
+                        if !isEditingTitle {
                             HStack(spacing: 5) {
-                                if card.cardType == .browser {
-                                    let size: CGFloat = isCompact ? 20 : 23
-                                    let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
-                                    Button {
-                                        store.browserManager.openInSystemBrowser(card: card)
-                                    } label: {
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
-                                            .foregroundStyle(fgColor.opacity(0.84))
-                                            .frame(width: size, height: size)
-                                            .background(shape.fill(bgColor.opacity(0.94)))
-                                            .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
-                                            .contentShape(shape)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .summonTooltip("Open in default system browser")
-                                }
-                                if isHovering {
-                                    pinnedHeaderControls(card: card, fgColor: fgColor, bgColor: bgColor, isCompact: isCompact)
-                                }
+                                pinnedHeaderControls(
+                                    card: card,
+                                    fgColor: fgColor,
+                                    bgColor: bgColor,
+                                    iconAccent: effectiveIconColor,
+                                    showSecondaryControls: isHovering,
+                                    isCompact: isCompact
+                                )
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(1)
                         }
                     }
+                    .frame(minHeight: isCompact ? 20 : 23)
                     .padding(.top, isCompact ? 5 : 8)
                     .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
                     .padding(.trailing, isCompact ? 5 : 8)
@@ -930,44 +944,54 @@ private struct PinnedCardContentView: View {
     }
 
     @ViewBuilder
-    private func pinnedHeaderControls(card: Card, fgColor: Color, bgColor: Color, isCompact: Bool) -> some View {
+    private func pinnedHeaderControls(
+        card: Card,
+        fgColor: Color,
+        bgColor: Color,
+        iconAccent: Color,
+        showSecondaryControls: Bool,
+        isCompact: Bool
+    ) -> some View {
         let size: CGFloat = isCompact ? 20 : 23
         let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         HStack(spacing: 5) {
+            if showSecondaryControls {
+                Button {
+                    store.onRequestShowOverlayInteractive?()
+                    store.openEditor(for: card.id, pushCurrentToBackStack: false, allowProfileSwitch: true)
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                        .foregroundStyle(fgColor.opacity(0.88))
+                        .frame(width: size, height: size)
+                        .background(shape.fill(bgColor.opacity(0.94)))
+                        .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .summonTooltip(
+                    card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Edit \(card.cardType.displayName)"
+                        : "Edit “\(card.title)”"
+                )
+            }
+
+            // Always-visible activated pin icon indicating pinned state; click to unpin directly.
             Button {
                 manager.unpinCard(cardId: cardId)
             } label: {
-                Image(systemName: "pin.slash")
+                Image(systemName: "pin.fill")
                     .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
-                    .foregroundStyle(fgColor.opacity(0.88))
+                    .foregroundStyle(iconAccent)
                     .frame(width: size, height: size)
-                    .background(shape.fill(bgColor.opacity(0.94)))
-                    .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                    .background(shape.fill(iconAccent.opacity(0.14)))
+                    .overlay(shape.strokeBorder(iconAccent.opacity(0.45), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
                     .contentShape(shape)
             }
             .buttonStyle(.plain)
-            .summonTooltip("Unpin card", subtitle: "Returns this card to the Summon canvas")
-
-            Button {
-                store.onRequestShowOverlayInteractive?()
-                store.openEditor(for: card.id, pushCurrentToBackStack: false, allowProfileSwitch: true)
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
-                    .foregroundStyle(fgColor.opacity(0.88))
-                    .frame(width: size, height: size)
-                    .background(shape.fill(bgColor.opacity(0.94)))
-                    .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
-                    .contentShape(shape)
-            }
-            .buttonStyle(.plain)
-            .summonTooltip(
-                card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "Edit \(card.cardType.displayName)"
-                    : "Edit “\(card.title)”"
-            )
+            .summonTooltip("Pinned — click to unpin", subtitle: "Returns this card to the Summon canvas")
         }
     }
 
@@ -1071,16 +1095,16 @@ private struct PinnedCardContentView: View {
                 .frame(width: size.width, height: size.height, alignment: .center)
                 .allowsHitTesting(false)
 
-                if isHovering {
-                    CardHoverActionVeil(
-                        symbol: actionIcon,
-                        label: actionLabel,
-                        foregroundColor: fgColor,
-                        backgroundColor: bgColor,
-                        cornerRadius: cornerRadius,
-                        isCompact: true
-                    )
-                }
+                CardHoverActionVeil(
+                    symbol: actionIcon,
+                    label: actionLabel,
+                    foregroundColor: fgColor,
+                    backgroundColor: bgColor,
+                    cornerRadius: cornerRadius,
+                    isCompact: true
+                )
+                .opacity(isHovering ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
             }
         }
     }
@@ -1135,6 +1159,7 @@ private struct PinnedCardContentView: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 10, weight: .semibold))
                             .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!session.canGoBack)
@@ -1145,6 +1170,7 @@ private struct PinnedCardContentView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
                             .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!session.canGoForward)
@@ -1155,6 +1181,7 @@ private struct PinnedCardContentView: View {
                         Image(systemName: session.isLoading ? "xmark" : "arrow.clockwise")
                             .font(.system(size: 10, weight: .semibold))
                             .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .opacity(0.85)
@@ -1176,6 +1203,7 @@ private struct PinnedCardContentView: View {
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 10, weight: .semibold))
                             .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .opacity(0.8)
@@ -1248,7 +1276,6 @@ private struct PinnedAIChatCardBodyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                PlatformBrandLogoView(providerId: payload.providerId, size: 15)
                 Text(runState.statusSubtitle.isEmpty ? runState.status.rawValue.capitalized : runState.statusSubtitle)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(foregroundColor.opacity(0.78))

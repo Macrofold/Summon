@@ -61,12 +61,13 @@ While the Summon overlay is open (and keyboard focus is NOT inside a text input,
 - **Creation Entry Points:**
   - Click **`+ Zone`** in the Master List footer or right-click empty canvas space → **New Spatial Zone**, OR
   - Select **"Wrap in Zone"** from a card's context menu to create a padded zone neatly framing that card.
-- **Properties:**
-  - **Seamless Translucent Frosted Glass (No Separate Header Bar):** Each Spatial Zone renders as one uniform translucent frosted-glass surface with real behind-window blur (stripping opaque OS panel fill layers so background apps diffuse softly rather than showing harsh text bleed-through or flat opaque gray), topped with a subtle specular rim.
-  - **Label & Focus Indicator:** Concise title at the top-left of the zone (inline-editable via hover-revealed pencil icon or double-click). Clicking/focusing a Zone displays a **dotted accent border** and deeper focus drop shadow; pressing `Delete` / `Backspace` while a Zone is focused removes it cleanly without deleting contained cards.
-  - **Subtle Theme-Matched Tint:** 8 muted, WCAG-safe translucent tints (`Neutral` [default], `Slate`, `Blue`, `Teal`, `Green`, `Amber`, `Rose`, `Violet`) that adapt automatically to Light/Dark mode and all 18 Summon themes.
+- **Properties & First-Class Editing:**
+  - **Unified Canvas Element Inspector:** Clicking the top-right **Edit** (`slider.horizontal.3` / `SlidersHorizontal`) button on any Zone (or **Edit Zone…** in its context menu) opens the same movable, resizable floating Inspector window used for Cards, positioned contextually beside the Zone. From here users can edit the Zone's **Title**, optional **Description** (shown on hover), **Surface Style** (**`Frosted Blur`** by default across all themes including Lumen, or **`Clean Flat`**), **Accent Tint**, custom **Light/Dark Surface Colors & Presets**, minimize/expand state, and safe deletion options.
+  - **Seamless Translucent Frosted Glass by Default (No Separate Header Bar):** Each Spatial Zone defaults to `Frosted Blur` (`frosted_blur`) across every theme (including Lumen) with real behind-window blur (respecting Reduce Transparency and skipping redundant nested blur layers when full-overlay backdrop blur is active), topped with a subtle specular rim. Users can optionally switch individual zones to `Clean Flat` (`clean_flat`) in the Zone Inspector.
+  - **Label & Focus Indicator:** Concise title at the top-left of the zone (inline-editable via hover-revealed pencil icon or double-click). Clicking/focusing a Zone brings it to the front of Layer 2.5 and displays a **dotted accent border** and deeper focus drop shadow; pressing `Delete` / `Backspace` while a Zone is focused removes it cleanly without deleting contained cards.
+  - **Subtle Theme-Matched Tint & Custom Light/Dark Colors:** Muted, WCAG-safe accent tints (`Neutral`, `Slate`/`Indigo`, `Blue`, `Teal`, `Green`, `Amber`, `Rose`, `Violet`) plus optional Light/Dark color presets and custom color pickers matching Cards.
   - **Geometry:** Independent `(x, y, width, height)` in logical coordinates (`default 420 × 320`, `minimum 180 × 120`), 8-edge resizable with live `16`-pt `Shift`-to-grid snapping and non-destructive smaller-display clamping.
-  - **Delete Zone (Strictly Non-Destructive to Cards by Default):** Deleting a Spatial Zone removes only the background frame while leaving every card inside untouched in place (with an explicit menu option when choosing to delete contained cards).
+  - **Delete Zone (Strictly Non-Destructive to Cards by Default):** Deleting a Spatial Zone removes only the background frame while leaving every card inside untouched in place, with an explicit confirmation choice in the Zone Inspector when the zone contains cards (`Delete Zone (Keep Cards)` vs. `Delete Zone & N Cards`).
 
 ### 3.3 Dynamic Spatial Containment & Group Movement
 Zones use **natural spatial containment** (no rigid parent-child lock-in!):
@@ -112,7 +113,7 @@ While the Summon overlay is open (and focus is NOT inside a text input, unlocked
 ## 5. Data Classification, Sync & Export
 
 - **Portable Workspace Data (Synced & Exported in `.summon.json`):**
-  - **Spatial Zones:** Stable UUID, owning `profileId`, label, tint preset, independent `expandedFrame` `(x, y, width, height)` and `collapsedFrame` `(x, y, width, height)`, `zIndex`, and `isMinimized` boolean (along with member card IDs captured while minimized so expanding restores exact membership).
+  - **Spatial Zones:** Stable UUID, owning `profileId`, title, optional `zoneDescription`, tint preset, `surfaceStyle` (`frosted_blur` default / `clean_flat`), optional Light/Dark custom surface colors & `colorPresetId`, independent `expandedFrame` `(x, y, width, height)` and `collapsedFrame` `(x, y, width, height)`, `zIndex`, and `isMinimized` boolean (along with member card IDs captured while minimized so expanding restores exact membership).
   - **Profile App Bindings (Canonical Cross-OS App Hints):** Travel cleanly across devices!
 - **Portable With Per-OS Family Scope:**
   - OS-specific app identifiers inside Profile App Bindings (macOS bundle IDs stay scoped to macOS; Windows `.exe` names stay scoped to Windows—never overwriting each other on sync!).

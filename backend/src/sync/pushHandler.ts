@@ -1311,7 +1311,43 @@ async function applyZoneMutation(
   }
 
   const incomingTitle = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : existing?.title ?? 'Zone';
+  const incomingDescription =
+    typeof p.zoneDescription === 'string' ? p.zoneDescription : existing?.zone_description ?? '';
   const incomingTint = typeof p.tint === 'string' ? p.tint : existing?.tint ?? 'neutral';
+  const incomingSurfaceStyle =
+    p.surfaceStyle === 'frosted_blur' || p.surfaceStyle === 'clean_flat'
+      ? p.surfaceStyle
+      : existing?.surface_style ?? 'frosted_blur';
+  const incomingBgHex =
+    p.backgroundColorHex === null
+      ? null
+      : typeof p.backgroundColorHex === 'string'
+        ? p.backgroundColorHex
+        : existing?.background_color_hex ?? null;
+  const incomingFgHex =
+    p.foregroundColorHex === null
+      ? null
+      : typeof p.foregroundColorHex === 'string'
+        ? p.foregroundColorHex
+        : existing?.foreground_color_hex ?? null;
+  const incomingDarkBgHex =
+    p.darkBackgroundColorHex === null
+      ? null
+      : typeof p.darkBackgroundColorHex === 'string'
+        ? p.darkBackgroundColorHex
+        : existing?.dark_background_color_hex ?? null;
+  const incomingDarkFgHex =
+    p.darkForegroundColorHex === null
+      ? null
+      : typeof p.darkForegroundColorHex === 'string'
+        ? p.darkForegroundColorHex
+        : existing?.dark_foreground_color_hex ?? null;
+  const incomingColorPresetId =
+    p.colorPresetId === null
+      ? null
+      : typeof p.colorPresetId === 'string'
+        ? p.colorPresetId
+        : existing?.color_preset_id ?? null;
   const incomingExpanded = readRect(p.expandedFrame, existing?.expanded_frame ?? defaultRect(420, 320));
   const incomingCollapsed = readRect(p.collapsedFrame, existing?.collapsed_frame ?? defaultRect(112, 112));
   const incomingMinimized = typeof p.isMinimized === 'boolean' ? p.isMinimized : existing?.is_minimized ?? false;
@@ -1319,6 +1355,10 @@ async function applyZoneMutation(
     ? (p.minimizedCardIds as string[]).map((id) => normalizeUuid(String(id)))
     : existing?.minimized_card_ids ?? [];
   const incomingZIndex = typeof p.zIndex === 'number' ? p.zIndex : existing?.z_index ?? 0;
+  const incomingExtraFields: Record<string, unknown> =
+    p.extraFields && typeof p.extraFields === 'object'
+      ? { ...(p.extraFields as Record<string, unknown>) }
+      : { ...(existing?.extra_fields ?? {}) };
 
   if (!existing) {
     const parentWsRes = await tx.query<WorkspaceRow>(
@@ -1334,29 +1374,46 @@ async function applyZoneMutation(
     const revivedWsSeq = parentWsRes.rows[0].deleted_at
       ? await reviveWorkspaceIfDeleted(tx, workspaceId, ctx.userId, now)
       : 0;
-    const timestamps = { title: clientTsMs, tint: clientTsMs, frame: clientTsMs, minimized: clientTsMs };
-    const revs = { title: 1, tint: 1, frame: 1, minimized: 1 };
+    const timestamps = {
+      title: clientTsMs,
+      zoneDescription: clientTsMs,
+      tint: clientTsMs,
+      appearance: clientTsMs,
+      frame: clientTsMs,
+      minimized: clientTsMs
+    };
+    const revs = { title: 1, zoneDescription: 1, tint: 1, appearance: 1, frame: 1, minimized: 1 };
     const packedMeta = packFieldMetadata(timestamps, revs);
     const createdAtIso = typeof p.createdAt === 'string' ? p.createdAt : now.toISOString();
 
     await tx.query(
       `/* query:zones.insert */
        INSERT INTO zones (
-         id, workspace_id, owner_user_id, title, tint, expanded_frame, collapsed_frame,
-         is_minimized, minimized_card_ids, z_index, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         id, workspace_id, owner_user_id, title, zone_description, tint, surface_style,
+         background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+         expanded_frame, collapsed_frame, is_minimized, minimized_card_ids, z_index, extra_fields,
+         server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, NULL, NULL, $12, $13)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1, $19, NULL, NULL, $20, $21)`,
       [
         zoneId,
         workspaceId,
         ctx.userId,
         incomingTitle,
+        incomingDescription,
         incomingTint,
+        incomingSurfaceStyle,
+        incomingBgHex,
+        incomingFgHex,
+        incomingDarkBgHex,
+        incomingDarkFgHex,
+        incomingColorPresetId,
         incomingExpanded,
         incomingCollapsed,
         incomingMinimized,
         JSON.stringify(incomingMinCards),
         incomingZIndex,
+        incomingExtraFields,
         packedMeta,
         createdAtIso,
         now.toISOString()
@@ -1371,12 +1428,22 @@ async function applyZoneMutation(
   }
 
   const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
-  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['title', 'tint', 'frame', 'minimized'];
+  const changed =
+    mutation.changedFields.length > 0
+      ? mutation.changedFields
+      : ['title', 'zoneDescription', 'tint', 'appearance', 'frame', 'minimized'];
 
   const outcome = mergeEntityFields({
     serverRecord: {
       title: existing.title,
+      zone_description: existing.zone_description ?? '',
       tint: existing.tint,
+      surface_style: existing.surface_style || 'frosted_blur',
+      background_color_hex: existing.background_color_hex ?? null,
+      foreground_color_hex: existing.foreground_color_hex ?? null,
+      dark_background_color_hex: existing.dark_background_color_hex ?? null,
+      dark_foreground_color_hex: existing.dark_foreground_color_hex ?? null,
+      color_preset_id: existing.color_preset_id ?? null,
       expanded_frame: existing.expanded_frame,
       collapsed_frame: existing.collapsed_frame,
       is_minimized: existing.is_minimized,
@@ -1392,7 +1459,14 @@ async function applyZoneMutation(
     incomingChangedFields: changed,
     incomingPatch: {
       title: incomingTitle,
+      zone_description: incomingDescription,
       tint: incomingTint,
+      surface_style: incomingSurfaceStyle,
+      background_color_hex: incomingBgHex,
+      foreground_color_hex: incomingFgHex,
+      dark_background_color_hex: incomingDarkBgHex,
+      dark_foreground_color_hex: incomingDarkFgHex,
+      color_preset_id: incomingColorPresetId,
       expanded_frame: incomingExpanded,
       collapsed_frame: incomingCollapsed,
       is_minimized: incomingMinimized,
@@ -1401,7 +1475,16 @@ async function applyZoneMutation(
     },
     fieldExtractors: {
       title: (z) => z.title,
+      zoneDescription: (z) => z.zone_description,
       tint: (z) => z.tint,
+      appearance: (z) => ({
+        surfaceStyle: z.surface_style,
+        bg: z.background_color_hex,
+        fg: z.foreground_color_hex,
+        darkBg: z.dark_background_color_hex,
+        darkFg: z.dark_foreground_color_hex,
+        presetId: z.color_preset_id
+      }),
       frame: (z) => ({ expanded: z.expanded_frame, collapsed: z.collapsed_frame, zIndex: z.z_index }),
       minimized: (z) => ({ isMinimized: z.is_minimized, minimizedCardIds: z.minimized_card_ids })
     },
@@ -1409,8 +1492,19 @@ async function applyZoneMutation(
       title: (t, s) => {
         if (s.title !== undefined) t.title = s.title;
       },
+      zoneDescription: (t, s) => {
+        if (s.zone_description !== undefined) t.zone_description = s.zone_description;
+      },
       tint: (t, s) => {
         if (s.tint !== undefined) t.tint = s.tint;
+      },
+      appearance: (t, s) => {
+        if (s.surface_style !== undefined) t.surface_style = s.surface_style;
+        if (s.background_color_hex !== undefined) t.background_color_hex = s.background_color_hex;
+        if (s.foreground_color_hex !== undefined) t.foreground_color_hex = s.foreground_color_hex;
+        if (s.dark_background_color_hex !== undefined) t.dark_background_color_hex = s.dark_background_color_hex;
+        if (s.dark_foreground_color_hex !== undefined) t.dark_foreground_color_hex = s.dark_foreground_color_hex;
+        if (s.color_preset_id !== undefined) t.color_preset_id = s.color_preset_id;
       },
       frame: (t, s) => {
         if (s.expanded_frame !== undefined) t.expanded_frame = s.expanded_frame;
@@ -1433,28 +1527,44 @@ async function applyZoneMutation(
     `/* query:zones.update */
      UPDATE zones
      SET title = $3,
-         tint = $4,
-         expanded_frame = $5,
-         collapsed_frame = $6,
-         is_minimized = $7,
-         minimized_card_ids = $8,
-         z_index = $9,
-         server_rev = $10,
-         field_timestamps = $11,
+         zone_description = $4,
+         tint = $5,
+         surface_style = $6,
+         background_color_hex = $7,
+         foreground_color_hex = $8,
+         dark_background_color_hex = $9,
+         dark_foreground_color_hex = $10,
+         color_preset_id = $11,
+         expanded_frame = $12,
+         collapsed_frame = $13,
+         is_minimized = $14,
+         minimized_card_ids = $15,
+         z_index = $16,
+         extra_fields = $17,
+         server_rev = $18,
+         field_timestamps = $19,
          deleted_at = NULL,
          deleted_by_device_id = NULL,
-         updated_at = $12
+         updated_at = $20
      WHERE id = $1 AND owner_user_id = $2`,
     [
       zoneId,
       ctx.userId,
       outcome.mergedRecord.title,
+      outcome.mergedRecord.zone_description,
       outcome.mergedRecord.tint,
+      outcome.mergedRecord.surface_style,
+      outcome.mergedRecord.background_color_hex,
+      outcome.mergedRecord.foreground_color_hex,
+      outcome.mergedRecord.dark_background_color_hex,
+      outcome.mergedRecord.dark_foreground_color_hex,
+      outcome.mergedRecord.color_preset_id,
       outcome.mergedRecord.expanded_frame,
       outcome.mergedRecord.collapsed_frame,
       outcome.mergedRecord.is_minimized,
       JSON.stringify(outcome.mergedRecord.minimized_card_ids),
       outcome.mergedRecord.z_index,
+      incomingExtraFields,
       outcome.nextServerRev,
       packedMeta,
       now.toISOString()

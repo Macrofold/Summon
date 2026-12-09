@@ -266,7 +266,14 @@ describe('Review regression guards (Windows)', () => {
 
     const outbox = sqlite.fetchReadyOutbox(50);
     const zoneOutbox = outbox.find((m) => m.entityType === 'zone' && m.entityId === zone.id);
-    expect(zoneOutbox?.changedFields.sort()).toEqual(['frame', 'minimized', 'tint', 'title']);
+    expect(zoneOutbox?.changedFields.sort()).toEqual([
+      'appearance',
+      'frame',
+      'minimized',
+      'tint',
+      'title',
+      'zoneDescription',
+    ]);
 
     // Verify sanitizeForSharing strips AITask setupCommand and Option-B remaps minimizedCardIds & Macro targetProfileId
     const aiCard = ctrl.getCard(cardId)!;

@@ -1,16 +1,17 @@
 // Layer 2.5 Dual-Shape Minimizable Spatial Zones (`EXP08b`, `EXP-W3-ZONE-DRAG`, `OQ-FLOW-03`, `OQ-FLOW-04`):
 // Rendered strictly ABOVE ShiftGridCanvasLayer (z=50) and BELOW DedicatedCardsLayer (z=100).
-// - Interior fill uses `pointerEvents: 'none'` so clicking empty interior dismisses Summon cleanly!
+// - Frosted glass blur by default across all themes (including Lumen), configurable via the unified Zone Inspector.
 // - 120 Hz GPU-only drag via `activeZoneDrag` (0 SQLite/IPC writes during drag; single commit on pointerup).
 // - Holding Alt while dragging moves ONLY the Zone frame without moving member cards.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { hexToRgba } from '../../../shared/colorPalette';
 import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
+import { resolveZoneColorsForTheme, zoneHasCustomSurfaceColors } from '../../../shared/themes';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
+import { InlineEditableTitle } from '../../components/OverlayPrimitives';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { useResolvedTheme } from '../../theme/ThemeProvider';
 import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
@@ -28,7 +29,6 @@ const ZONE_TINT_RGB: Record<SpatialZoneTint, string> = {
   violet: '139, 92, 246',
 };
 
-const ALL_TINTS: SpatialZoneTint[] = ['neutral', 'slate', 'blue', 'teal', 'green', 'amber', 'rose', 'violet'];
 const MIN_EXPANDED_ZONE = { width: 180, height: 120 };
 const MIN_COLLAPSED_ZONE = { width: 150, height: 44 };
 
@@ -42,12 +42,13 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const setActiveZoneDrag = useCanvasStore((s) => s.setActiveZoneDrag);
   const commitZoneDrag = useCanvasStore((s) => s.commitZoneDrag);
   const toggleZoneMinimized = useCanvasStore((s) => s.toggleZoneMinimized);
+  const openZoneEditor = useCanvasStore((s) => s.openZoneEditor);
+  const bringZoneToFront = useCanvasStore((s) => s.bringZoneToFront);
   const mutate = useCanvasStore((s) => s.mutate);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const shouldStartInlineRename = useCanvasStore((s) => s.pendingInlineRenameZoneId === zone.id);
   const clearPendingInlineRenameZone = useCanvasStore((s) => s.clearPendingInlineRenameZone);
-  // Single primitive aggregate-status selector scoped to this zone's members avoids
-  // re-rendering unrelated zones on every terminal/browser/AI tick across the workspace.
+
   const aggregateStatus = useCanvasStore((s): 'idle' | 'running' | 'needsInput' => {
     const ids = zone.isMinimized
       ? zone.minimizedCardIds
@@ -74,39 +75,13 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const [liveResizeFrame, setLiveResizeFrame] = useState<StoredRect | null>(null);
   const pendingResizeRef = useRef<StoredRect | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(zone.title);
 
   useEffect(() => {
     if (shouldStartInlineRename) {
       clearPendingInlineRenameZone(zone.id);
-      setDraftTitle(zone.title);
       setEditingTitle(true);
     }
-  }, [clearPendingInlineRenameZone, shouldStartInlineRename, zone.id, zone.title]);
-  const [tintMenuAnchor, setTintMenuAnchor] = useState<{ left: number; top: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!tintMenuAnchor) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setTintMenuAnchor(null);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setTintMenuAnchor(null);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [tintMenuAnchor]);
+  }, [clearPendingInlineRenameZone, shouldStartInlineRename, zone.id]);
 
   const dragRef = useRef<{
     startX: number;
@@ -163,7 +138,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const onHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const shouldSnap = !(e.shiftKey || useCanvasStore.getState().shiftHeld);
+    const shouldSnap = Boolean(e.shiftKey || useCanvasStore.getState().shiftHeld);
     const rawOrigin = {
       x: baseFrame.x + (e.clientX - drag.startX),
       y: baseFrame.y + (e.clientY - drag.startY),
@@ -222,28 +197,75 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
   const focusSurface = useCanvasStore((s) => s.focusSurface);
   const resolvedTheme = useResolvedTheme();
-  const isCleanFlat = resolvedTheme.effectiveMaterialStyle === 'cleanFlat';
-  const [titleHovered, setTitleHovered] = useState(false);
 
-  const surfaceOpacity = isCleanFlat
+  // Frosted blur by default across ALL themes (including Lumen), unless explicitly set to `clean_flat`.
+  const surfaceStyle = zone.surfaceStyle ?? 'frosted_blur';
+  const usesFrostedSurface = surfaceStyle === 'frosted_blur';
+  const useFrostedBlur = usesFrostedSurface && !reduceTransparency;
+  const hasCustomColor = zoneHasCustomSurfaceColors(zone);
+  const resolvedColors = resolveZoneColorsForTheme(zone, resolvedTheme);
+  const baseBgHex = hasCustomColor ? resolvedColors.backgroundHex : resolvedTheme.palette.panelSurfaceHex;
+  const primaryInk = hasCustomColor ? resolvedColors.foregroundHex : 'var(--text-primary)';
+
+  const surfaceOpacity = !usesFrostedSurface
     ? zone.isMinimized
       ? 0.96
-      : resolvedTheme.isDark
-        ? 0.56
-        : 0.72
+      : hasCustomColor
+        ? resolvedTheme.isDark
+          ? 0.78
+          : 0.86
+        : resolvedTheme.isDark
+          ? 0.56
+          : 0.72
     : reduceTransparency
       ? 0.94
-      : resolvedTheme.isDark
-        ? 0.18
-        : 0.22;
-  const tintOverlayOpacity = zone.isMinimized
-    ? resolvedTheme.isDark
-      ? 0.14
-      : 0.08
-    : resolvedTheme.isDark
-      ? 0.08
-      : 0.05;
-  const useFrostedBlur = !isCleanFlat && !reduceTransparency;
+      : hasCustomColor
+        ? zone.isMinimized
+          ? resolvedTheme.isDark
+            ? 0.34
+            : 0.38
+          : resolvedTheme.isDark
+            ? 0.14
+            : 0.16
+        : zone.isMinimized
+          ? resolvedTheme.isDark
+            ? 0.18
+            : 0.22
+          : resolvedTheme.isDark
+            ? 0.05
+            : 0.06;
+
+  const tintOverlayOpacity =
+    zone.tint === 'neutral'
+      ? 0
+      : hasCustomColor
+        ? zone.isMinimized
+          ? 0.06
+          : 0.03
+        : zone.isMinimized
+          ? resolvedTheme.isDark
+            ? 0.10
+            : 0.07
+          : resolvedTheme.isDark
+            ? 0.05
+            : 0.035;
+
+  const backgroundLayers: string[] = [];
+  if (useFrostedBlur) {
+    backgroundLayers.push(
+      resolvedTheme.isDark
+        ? 'linear-gradient(180deg, rgba(255,255,255,0.04) 0%, transparent 32%)'
+        : 'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, transparent 32%)'
+    );
+  }
+  if (tintOverlayOpacity > 0) {
+    backgroundLayers.push(
+      `linear-gradient(0deg, rgba(${rgb}, ${tintOverlayOpacity}), rgba(${rgb}, ${tintOverlayOpacity}))`
+    );
+  }
+  backgroundLayers.push(hexToRgba(baseBgHex, surfaceOpacity));
+
+  const trimmedDescription = (zone.zoneDescription ?? '').trim();
 
   return (
     <div
@@ -263,43 +285,50 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
       onPointerDown={(e) => {
         e.currentTarget.focus();
         focusSurface({ kind: 'zone', zoneId: zone.id });
+        void bringZoneToFront(zone.id);
         onHeaderPointerDown(e);
       }}
       onPointerMove={onHeaderPointerMove}
       onPointerUp={onHeaderPointerUp}
       onPointerCancel={onHeaderPointerCancel}
     >
-      {/* Clean Lumen flat hairline frame OR translucent frosted blurred surface for glass themes */}
+      {/* Mostly-transparent subtle frosted glass (default across all themes) OR crisp flat surface */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           borderRadius: zone.isMinimized ? 'var(--radius-card, 10px)' : 'var(--radius-panel, 12px)',
-          background: isCleanFlat
-            ? `linear-gradient(0deg, rgba(${rgb}, ${tintOverlayOpacity}), rgba(${rgb}, ${tintOverlayOpacity})), ${hexToRgba(resolvedTheme.palette.panelSurfaceHex, surfaceOpacity)}`
-            : resolvedTheme.isDark
-              ? `linear-gradient(180deg, rgba(255,255,255,0.06) 0%, transparent 28%), rgba(${rgb}, 0.16)`
-              : `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 28%), rgba(${rgb}, 0.14)`,
-          backdropFilter: useFrostedBlur ? 'blur(22px) saturate(1.25)' : 'none',
-          WebkitBackdropFilter: useFrostedBlur ? 'blur(22px) saturate(1.25)' : 'none',
+          background: backgroundLayers.join(', '),
+          backdropFilter: useFrostedBlur ? 'blur(3px) saturate(1.04)' : 'none',
+          WebkitBackdropFilter: useFrostedBlur ? 'blur(3px) saturate(1.04)' : 'none',
           border: isZoneFocused
             ? '1.5px dashed var(--icon-accent, var(--accent))'
-            : isCleanFlat && zone.tint === 'neutral'
-              ? '1px solid var(--border)'
-              : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.42 : 0.34})`,
+            : zone.tint === 'neutral' && !hasCustomColor
+              ? usesFrostedSurface
+                ? resolvedTheme.isDark
+                  ? '1px solid rgba(255,255,255,0.18)'
+                  : '1px solid rgba(14,15,18,0.12)'
+                : '1px solid var(--border)'
+              : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.44 : 0.36})`,
           boxShadow: isZoneFocused
             ? '0 20px 46px rgba(0,0,0,0.34), 0 4px 12px rgba(0,0,0,0.18)'
             : aggregateStatus !== 'idle'
               ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
-              : isCleanFlat
-                ? '0 4px 14px rgba(14,15,18,0.08)'
-                : '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.14)',
+              : useFrostedBlur
+                ? '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.16)'
+                : '0 4px 14px rgba(14,15,18,0.08)',
           pointerEvents: 'none',
         }}
       />
 
-      {/* Seamless Floating Title Strip (no header bar fill!) */}
+      {/* Seamless Floating Title Strip */}
       <div
+        onDoubleClick={(e) => {
+          if (zone.isMinimized && !editingTitle && !(e.target as HTMLElement).closest('button, input')) {
+            e.stopPropagation();
+            void toggleZoneMinimized(zone.id);
+          }
+        }}
         style={{
           position: 'relative',
           height: zone.isMinimized ? '100%' : 30,
@@ -311,7 +340,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
           pointerEvents: 'auto',
           cursor: 'grab',
           userSelect: 'none',
-          color: 'var(--text-primary)',
+          color: primaryInk,
         }}
       >
         {aggregateStatus !== 'idle' && (
@@ -326,173 +355,54 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
           />
         )}
 
-        {editingTitle ? (
-          <input
-            type="text"
-            value={draftTitle}
-            autoFocus
-            onChange={(e) => setDraftTitle(e.target.value)}
-            onBlur={() => {
-              setEditingTitle(false);
-              void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || zone.title || 'Zone' } });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.stopPropagation();
-                setEditingTitle(false);
-                void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || zone.title || 'Zone' } });
-              } else if (e.key === 'Escape') {
-                e.stopPropagation();
-                setDraftTitle(zone.title);
-                setEditingTitle(false);
-              }
-            }}
-            style={{
-              fontSize: 11.5,
-              fontWeight: 600,
-              width: Math.max(76, Math.min(200, frame.width - 110)),
-              background: 'var(--bg-input)',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border)',
-              borderRadius: 4,
-              padding: '1px 4px',
-            }}
-          />
-        ) : (
-          <div
-            onMouseEnter={() => setTitleHovered(true)}
-            onMouseLeave={() => setTitleHovered(false)}
-            onDoubleClick={() => {
-              setDraftTitle(zone.title);
-              setEditingTitle(true);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              minWidth: 0,
-            }}
-          >
-            <span
-              style={{
-                fontSize: 11.5,
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {zone.title}
-            </span>
-            {titleHovered && (
-              <InstantTooltip label="Rename zone">
-                <button
-                  type="button"
-                  className="summon-icon-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDraftTitle(zone.title);
-                    setEditingTitle(true);
-                  }}
-                  style={{ width: 18, height: 18, padding: 0 }}
-                >
-                  <IconGlyph lucideName="Pencil" size={10} />
-                </button>
-              </InstantTooltip>
-            )}
-          </div>
-        )}
+        <InlineEditableTitle
+          title={zone.title}
+          placeholder="Zone title"
+          isEditing={editingTitle}
+          onStartEditing={() => setEditingTitle(true)}
+          onCancelEditing={() => setEditingTitle(false)}
+          onCommit={(nextTitle) => {
+            setEditingTitle(false);
+            void mutate({ type: 'upsertZone', zone: { ...zone, title: nextTitle || 'Zone' } });
+          }}
+          inputWidth={Math.max(76, Math.min(200, frame.width - 120))}
+          tooltipLabel={trimmedDescription || undefined}
+          renameButtonTooltip="Rename zone"
+          color={primaryInk}
+        />
 
-        <span style={{ fontSize: 10.5, opacity: 0.7 }}>· {memberIds.length}</span>
+        <span style={{ fontSize: 10.5, opacity: 0.72, color: primaryInk }}>· {memberIds.length}</span>
         <div style={{ flex: 1 }} />
 
-        {!zone.isMinimized && (
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="summon-icon-btn"
-              title="Zone tint & options"
-              onClick={(e) => {
-                if (tintMenuAnchor) {
-                  setTintMenuAnchor(null);
-                  return;
-                }
-                const rect = e.currentTarget.getBoundingClientRect();
-                setTintMenuAnchor({
-                  left: Math.max(8, Math.min(rect.right - 168, window.innerWidth - 176)),
-                  top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 130)),
-                });
-              }}
-              style={{ padding: '1px 4px' }}
-            >
-              <IconGlyph lucideName="MoreHorizontal" size={12} />
-            </button>
-            {tintMenuAnchor &&
-              createPortal(
-                <div
-                  ref={menuRef}
-                  className="summon-panel"
-                  style={{
-                    position: 'fixed',
-                    left: tintMenuAnchor.left,
-                    top: tintMenuAnchor.top,
-                    zIndex: 985,
-                    padding: 8,
-                    width: 168,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                    pointerEvents: 'auto',
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                    {ALL_TINTS.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        title={t}
-                        onClick={() => {
-                          setTintMenuAnchor(null);
-                          void mutate({ type: 'upsertZone', zone: { ...zone, tint: t } });
-                        }}
-                        style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: '50%',
-                          background: `rgb(${ZONE_TINT_RGB[t]})`,
-                          border: zone.tint === t ? '2px solid white' : '1px solid rgba(0,0,0,0.2)',
-                          cursor: 'pointer',
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="summon-btn danger"
-                    style={{ fontSize: 11, padding: '3px 6px' }}
-                    onClick={() => {
-                      setTintMenuAnchor(null);
-                      void mutate({ type: 'deleteZone', zoneId: zone.id, deleteContainedCards: false });
-                    }}
-                  >
-                    Delete Zone (Keep Cards)
-                  </button>
-                </div>,
-                document.body
-              )}
-          </div>
-        )}
+        <InstantTooltip label="Edit zone">
+          <button
+            type="button"
+            className="summon-icon-btn"
+            aria-label={`Edit ${zone.title || 'Zone'}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              openZoneEditor(zone.id);
+            }}
+            style={{ padding: '2px 4px', color: primaryInk }}
+          >
+            <IconGlyph lucideName="SlidersHorizontal" size={12} />
+          </button>
+        </InstantTooltip>
 
-        <button
-          type="button"
-          className="summon-icon-btn"
-          title={zone.isMinimized ? 'Expand Spatial Zone' : 'Minimize Spatial Zone'}
-          onClick={() => void toggleZoneMinimized(zone.id)}
-          style={{ padding: '1px 4px' }}
-        >
-          <IconGlyph lucideName={zone.isMinimized ? 'Plus' : 'Minus'} size={12} />
-        </button>
+        <InstantTooltip label={zone.isMinimized ? 'Expand zone' : 'Minimize zone'}>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            aria-label={zone.isMinimized ? `Expand ${zone.title || 'Zone'}` : `Minimize ${zone.title || 'Zone'}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleZoneMinimized(zone.id);
+            }}
+            style={{ padding: '2px 4px', color: primaryInk }}
+          >
+            <IconGlyph lucideName={zone.isMinimized ? 'Plus' : 'Minus'} size={12} />
+          </button>
+        </InstantTooltip>
       </div>
 
       {/* 8-Edge Independent Resize Perimeter */}

@@ -656,8 +656,33 @@ input[type='range'] {
 }
 
 .dedicated-card.focused {
-  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.48), 0 6px 16px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px var(--icon-accent, var(--accent, #4b55c8)),
+    0 22px 52px rgba(0, 0, 0, 0.48), 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.summon-nav-item {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 110ms ease;
+}
+
+.summon-nav-item:hover:not(.active) {
+  background: var(--bg-subtle);
+}
+
+.summon-nav-item.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
 .dedicated-card.highlighted {
@@ -674,16 +699,16 @@ input[type='range'] {
     0 22px 52px rgba(14, 15, 18, 0.42), 0 6px 16px rgba(14, 15, 18, 0.24);
 }
 
-/* Whisper-quiet GPU-tiled 16-pt architectural alignment grid (snaps by default; Shift frees placement) */
+/* Crisp GPU-tiled 16-pt architectural alignment grid (fluid by default; visible when holding Shift) */
 .shift-grid-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 50;
   background-image:
-    radial-gradient(circle at 0.5px 0.5px, rgba(148, 163, 184, 0.16) 0.8px, transparent 0.8px),
-    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+    radial-gradient(circle at 0.5px 0.5px, rgba(148, 163, 184, 0.34) 1px, transparent 1px),
+    linear-gradient(to right, rgba(148, 163, 184, 0.13) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.13) 1px, transparent 1px);
   background-size: 16px 16px;
 }
 

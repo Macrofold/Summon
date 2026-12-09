@@ -413,7 +413,9 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
       )}
 
       {payload.items.length === 0 ? (
-        <div
+        <button
+          type="button"
+          onClick={() => void handleAddFilesDialog()}
           style={{
             flex: 1,
             display: 'flex',
@@ -425,10 +427,13 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
             border: '1px dashed rgba(128,128,128,0.35)',
             borderRadius: 8,
             padding: 8,
+            background: 'transparent',
+            color: 'inherit',
+            cursor: 'pointer',
           }}
         >
-          Drop files or links here to stage for drag-out
-        </div>
+          Drop or click to add files or links…
+        </button>
       ) : (
         <div
           style={{

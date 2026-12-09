@@ -123,6 +123,12 @@ final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    // Prevent AppKit from silently clamping or shrinking the full-screen overlay when moving across displays,
+    // full-screen Spaces, Stage Manager strips, or auto-hiding menu bars/Docks.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
     func installCanvasFocusSink() {
         guard let host = contentView else { return }
         if let existing = focusSinkView, existing.superview === host {
@@ -230,6 +236,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private var panel: OverlayPanel?
     private var previousFrontmostApp: NSRunningApplication?
     nonisolated(unsafe) private var workspaceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var screenParamsObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var spaceChangeObserver: NSObjectProtocol?
     nonisolated(unsafe) private var flagsMonitor: Any?
     nonisolated(unsafe) private var globalFlagsMonitor: Any?
     nonisolated(unsafe) private var keyMonitor: Any?
@@ -243,6 +251,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     /// Called when the user invokes Settings from inside the overlay or menu.
     var onOpenSettings: (() -> Void)?
+    /// Called immediately after the overlay panel is shown so pinned card panels stay ordered above it.
+    var onOverlayDidShow: (() -> Void)?
 
     init(store: CanvasStore) {
         self.store = store
@@ -299,7 +309,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
 
         store.overlayScreenFrameProvider = { [weak self] in
-            self?.panel?.frame
+            guard let self, let frame = self.panel?.frame else { return nil }
+            let insets = self.store.overlaySafeInsets
+            return NSRect(
+                x: frame.minX + insets.leading,
+                y: frame.minY + insets.bottom,
+                width: max(320, frame.width - insets.leading - insets.trailing),
+                height: max(240, frame.height - insets.top - insets.bottom)
+            )
         }
 
         store.onDismissAndAutoPaste = { [weak self] in
@@ -328,11 +345,37 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 self?.handleExternalAppActivated(bundleIdentifier: activatedBundleId)
             }
         }
+
+        // Keep an already-visible overlay strictly full-screen if monitor parameters, Dock, or Space change.
+        screenParamsObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncVisiblePanelToFullScreenIfNeeded()
+            }
+        }
+        spaceChangeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncVisiblePanelToFullScreenIfNeeded()
+            }
+        }
     }
 
     deinit {
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+        }
+        if let screenParamsObserver {
+            NotificationCenter.default.removeObserver(screenParamsObserver)
+        }
+        if let spaceChangeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceChangeObserver)
         }
         if let flagsMonitor {
             NSEvent.removeMonitor(flagsMonitor)
@@ -357,17 +400,56 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Computes the exact 100% edge-to-edge full-screen panel frame and safe canvas insets (menu bar / Dock)
+    /// without letting Stage Manager side strips shrink the overlay backdrop or canvas.
+    private func resolveFullScreenMetrics(for screen: NSScreen?) -> (panelFrame: NSRect, safeInsets: OverlaySafeInsets, usableSize: CGSize) {
+        let fullFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let vf = screen?.visibleFrame ?? fullFrame
+        let topInset = max(0, fullFrame.maxY - vf.maxY)
+        let bottomInset = max(0, vf.minY - fullFrame.minY)
+        let rawLeft = max(0, vf.minX - fullFrame.minX)
+        let rawRight = max(0, fullFrame.maxX - vf.maxX)
+        // Honor left/right Docks (<= 120 pt) without allowing wide Stage Manager strips to crush the canvas.
+        let leadingInset: CGFloat = rawLeft <= 120 ? rawLeft : 0
+        let trailingInset: CGFloat = rawRight <= 120 ? rawRight : 0
+        let insets = OverlaySafeInsets(top: topInset, leading: leadingInset, bottom: bottomInset, trailing: trailingInset)
+        let usable = CGSize(
+            width: max(320, fullFrame.width - leadingInset - trailingInset),
+            height: max(240, fullFrame.height - topInset - bottomInset)
+        )
+        return (fullFrame, insets, usable)
+    }
+
+    private func syncVisiblePanelToFullScreenIfNeeded() {
+        guard isOverlayShown, let panel else { return }
+        let targetScreen = panel.screen ?? screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
+        let metrics = resolveFullScreenMetrics(for: targetScreen)
+        if panel.frame != metrics.panelFrame {
+            panel.setFrame(metrics.panelFrame, display: true)
+            panel.contentView?.frame = NSRect(origin: .zero, size: metrics.panelFrame.size)
+        }
+        if store.overlaySafeInsets != metrics.safeInsets {
+            store.overlaySafeInsets = metrics.safeInsets
+        }
+        if store.usableCanvasSize != metrics.usableSize {
+            store.usableCanvasSize = metrics.usableSize
+        }
+    }
+
     /// Pre-allocates the floating `OverlayPanel` and lays out its root SwiftUI hierarchy while hidden at launch
     /// so even the very first global-shortcut summon (including `--no-initial-overlay` / Login Item launches)
     /// avoids cold `NSPanel` and `NSHostingView` view-tree construction.
     func prewarmOverlayPanel() {
         guard panel == nil else { return }
         let targetScreen = screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
-        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        if store.usableCanvasSize != visibleFrame.size {
-            store.usableCanvasSize = visibleFrame.size
+        let metrics = resolveFullScreenMetrics(for: targetScreen)
+        if store.overlaySafeInsets != metrics.safeInsets {
+            store.overlaySafeInsets = metrics.safeInsets
         }
-        let prepared = ensurePanel(frame: visibleFrame)
+        if store.usableCanvasSize != metrics.usableSize {
+            store.usableCanvasSize = metrics.usableSize
+        }
+        let prepared = ensurePanel(frame: metrics.panelFrame)
         _ = applyAppearancePreference(to: prepared)
         prepared.contentView?.layoutSubtreeIfNeeded()
     }
@@ -467,9 +549,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             previousFrontmostApp = frontmost
         }
 
-        // 1.5 Pre-paint App-Aware Auto-Profile Switching synchronously BEFORE layout & flush (`< 0.2 ms`, `EXP08a`)
+        // 1.5 Pre-paint App-Aware Auto-Profile Switching synchronously BEFORE layout & flush (`< 0.2 ms`, `EXP08a`).
+        // Never switch profiles out from under an open Card Editor or active modal/popover.
+        let hasOpenInteractiveUI = preserveActiveModal || store.hasActiveEditor || store.hasActiveModalOrPopover
         let previousProfileId = store.activeProfileId
-        if !preserveActiveModal {
+        if !hasOpenInteractiveUI {
             store.applyAutoProfileSwitchIfNeeded(
                 bundleId: previousFrontmostApp?.bundleIdentifier,
                 appName: previousFrontmostApp?.localizedName
@@ -477,26 +561,31 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
         let profileChanged = (store.activeProfileId != previousProfileId)
 
-        // 2. Select the display containing the mouse pointer; fixed for this invocation (§3.2)
+        // 2. Select the display containing the mouse pointer; always fill 100% of that screen edge-to-edge (§3.2).
         let targetScreen = screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
-        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let metrics = resolveFullScreenMetrics(for: targetScreen)
 
-        let panel = ensurePanel(frame: visibleFrame)
+        let panel = ensurePanel(frame: metrics.panelFrame)
 
-        let frameChanged = (panel.frame != visibleFrame)
+        let frameChanged = (panel.frame != metrics.panelFrame)
         let appearanceChanged = applyAppearancePreference(to: panel)
 
         if frameChanged {
-            panel.setFrame(visibleFrame, display: false)
+            panel.setFrame(metrics.panelFrame, display: false)
+            panel.contentView?.frame = NSRect(origin: .zero, size: metrics.panelFrame.size)
         }
 
-        // 3. Begin store invocation on the selected screen's usable bounds
+        // 3. Begin store invocation on the selected screen's usable bounds (preserving any open editor/modal!)
         isAnimatingOut = false
         lastShownAt = ContinuousClock.now
         if store.isPeekingOverlay != peekingImmediately {
             store.isPeekingOverlay = peekingImmediately
         }
-        store.beginOverlayInvocation(usableSize: visibleFrame.size, preserveActiveModal: preserveActiveModal)
+        store.beginOverlayInvocation(
+            usableSize: metrics.usableSize,
+            safeInsets: metrics.safeInsets,
+            preserveActiveModal: hasOpenInteractiveUI
+        )
 
         installLocalEventMonitors()
 
@@ -514,19 +603,25 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         // 4. Instant (0 ms) reveal (§4.3) — zero lingering blur fade frames.
         // CRITICAL: In Hold-to-Peek (makeKeyImmediately == false), NEVER call panel.makeKey() so underlying app keeps focus!
-        // Resetting focus to the passive CanvasFocusSinkNSView BEFORE & AFTER makeKey() guarantees AppKit/SwiftUI
+        // Resetting focus to the passive CanvasFocusSinkNSView when no editor/modal is open guarantees AppKit/SwiftUI
         // never auto-selects the first card or flashes its hover description on open.
-        if !preserveActiveModal {
+        if !hasOpenInteractiveUI {
             panel.resetFocusToCanvasSink()
         }
         panel.alphaValue = 1.0
         panel.orderFrontRegardless()
+        // Re-assert exact full-screen bounds AFTER ordering front so WindowServer Space/display moves never shrink the overlay.
+        if panel.frame != metrics.panelFrame {
+            panel.setFrame(metrics.panelFrame, display: true)
+            panel.contentView?.frame = NSRect(origin: .zero, size: metrics.panelFrame.size)
+        }
         if makeKeyImmediately {
             panel.makeKey()
-            if !preserveActiveModal {
+            if !hasOpenInteractiveUI {
                 panel.resetFocusToCanvasSink()
             }
         }
+        onOverlayDidShow?()
     }
 
     func dismissOverlayIfMatching(
@@ -592,9 +687,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        // Instant (0 ms) dismiss: resign key onto passive sink and order out immediately so WindowServer skips
-        // 12+ full-screen backdrop-blur fade frames and returns focus to the target app cleanly.
-        panel.resetFocusToCanvasSink()
+        // Instant (0 ms) dismiss: order out cleanly while keeping any open Card Editor/modals intact for the next open.
+        if !store.hasActiveEditor && !store.hasActiveModalOrPopover {
+            panel.resetFocusToCanvasSink()
+        }
         panel.resignKey()
         panel.alphaValue = 0.0
         panel.orderOut(nil)
@@ -670,6 +766,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             }
         )
         let hostingView = NSHostingView(rootView: rootView)
+        // Never allow SwiftUI's intrinsic sizing constraints to shrink or resize the full-screen overlay NSPanel.
+        hostingView.sizingOptions = []
         hostingView.frame = NSRect(origin: .zero, size: frame.size)
         hostingView.autoresizingMask = [.width, .height]
         newPanel.contentView = hostingView
@@ -755,7 +853,23 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     private func screenContainingPointer() -> NSScreen? {
         let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+        // Inclusive bounds check handles pointers resting on top/right screen edges where NSMouseInRect returns false.
+        if let exact = NSScreen.screens.first(where: { screen in
+            let f = screen.frame
+            return pointer.x >= f.minX && pointer.x <= f.maxX && pointer.y >= f.minY && pointer.y <= f.maxY
+        }) {
+            return exact
+        }
+        // Fallback to the nearest display by clamped distance rather than `NSScreen.main` (which may hold Settings on another monitor).
+        return NSScreen.screens.min { lhs, rhs in
+            let lf = lhs.frame
+            let rf = rhs.frame
+            let lx = max(lf.minX, min(pointer.x, lf.maxX)) - pointer.x
+            let ly = max(lf.minY, min(pointer.y, lf.maxY)) - pointer.y
+            let rx = max(rf.minX, min(pointer.x, rf.maxX)) - pointer.x
+            let ry = max(rf.minY, min(pointer.y, rf.maxY)) - pointer.y
+            return (lx * lx + ly * ly) < (rx * rx + ry * ry)
+        }
     }
 
     private func isTextOrEmbeddedSurfaceFocused() -> Bool {
@@ -775,12 +889,18 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     private func updateShiftGridState(shiftDown: Bool) {
         guard isOverlayShown else { return }
-        // Only an active drag/resize surface registers `activeShiftDragHandler`, so typing Shift
-        // in text fields causes zero `@Observable` invalidations, while mid-drag Shift toggles
-        // work even if a Scratchpad, editor, or Terminal currently holds first responder.
+        // Only the active drag/resize surface registers `activeShiftDragHandler` (0 card re-renders while idle),
+        // while the isolated `ShiftGridOverlayLayer` previews the 16-pt grid when holding Shift on the canvas.
         if let handler = store.activeShiftDragHandler {
             handler(shiftDown)
-        } else if shiftDown && store.isShiftSnappingActive {
+        } else if !isTextOrEmbeddedSurfaceFocused() {
+            if store.isShiftSnappingActive != shiftDown {
+                store.isShiftSnappingActive = shiftDown
+            }
+            if !shiftDown && store.activeSnapPoint != nil {
+                store.activeSnapPoint = nil
+            }
+        } else if !shiftDown && store.isShiftSnappingActive {
             store.isShiftSnappingActive = false
             if store.activeSnapPoint != nil {
                 store.activeSnapPoint = nil
@@ -887,7 +1007,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                         return event
                     }
                     // Innermost-first Escape for inline card/zone title editing on the canvas (when no modal/editor is open)
-                    if textView.isFieldEditor && !self.store.hasActiveModalOrPopover && self.store.editingCardId == nil {
+                    if textView.isFieldEditor && !self.store.hasActiveModalOrPopover && !self.store.hasActiveEditor {
                         return event
                     }
                 }

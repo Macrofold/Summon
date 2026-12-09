@@ -134,19 +134,27 @@ public final class SummonSQLiteStore {
             );
 
             CREATE TABLE IF NOT EXISTS zones (
-                id                      TEXT PRIMARY KEY,
-                profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-                title                   TEXT NOT NULL,
-                tint                    TEXT NOT NULL DEFAULT 'neutral',
-                expanded_frame_json     TEXT NOT NULL,
-                collapsed_frame_json    TEXT NOT NULL,
-                is_minimized            INTEGER NOT NULL DEFAULT 0,
-                minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
-                z_index                 INTEGER NOT NULL DEFAULT 0,
-                server_rev              INTEGER NOT NULL DEFAULT 0,
-                field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
-                created_at_ms           INTEGER NOT NULL,
-                updated_at_ms           INTEGER NOT NULL
+                id                         TEXT PRIMARY KEY,
+                profile_id                 TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                title                      TEXT NOT NULL,
+                zone_description           TEXT NOT NULL DEFAULT '',
+                tint                       TEXT NOT NULL DEFAULT 'neutral',
+                surface_style              TEXT NOT NULL DEFAULT 'frosted_blur',
+                background_color_hex       TEXT,
+                foreground_color_hex       TEXT,
+                dark_background_color_hex  TEXT,
+                dark_foreground_color_hex  TEXT,
+                color_preset_id            TEXT,
+                expanded_frame_json        TEXT NOT NULL,
+                collapsed_frame_json       TEXT NOT NULL,
+                is_minimized               INTEGER NOT NULL DEFAULT 0,
+                minimized_card_ids_json    TEXT NOT NULL DEFAULT '[]',
+                z_index                    INTEGER NOT NULL DEFAULT 0,
+                server_rev                 INTEGER NOT NULL DEFAULT 0,
+                field_timestamps_json      TEXT NOT NULL DEFAULT '{}',
+                extra_fields_json          TEXT NOT NULL DEFAULT '{}',
+                created_at_ms              INTEGER NOT NULL,
+                updated_at_ms              INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
 
@@ -326,19 +334,27 @@ public final class SummonSQLiteStore {
         try db.executeRaw("""
             CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);
             CREATE TABLE IF NOT EXISTS zones (
-                id                      TEXT PRIMARY KEY,
-                profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-                title                   TEXT NOT NULL,
-                tint                    TEXT NOT NULL DEFAULT 'neutral',
-                expanded_frame_json     TEXT NOT NULL,
-                collapsed_frame_json    TEXT NOT NULL,
-                is_minimized            INTEGER NOT NULL DEFAULT 0,
-                minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
-                z_index                 INTEGER NOT NULL DEFAULT 0,
-                server_rev              INTEGER NOT NULL DEFAULT 0,
-                field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
-                created_at_ms           INTEGER NOT NULL,
-                updated_at_ms           INTEGER NOT NULL
+                id                         TEXT PRIMARY KEY,
+                profile_id                 TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                title                      TEXT NOT NULL,
+                zone_description           TEXT NOT NULL DEFAULT '',
+                tint                       TEXT NOT NULL DEFAULT 'neutral',
+                surface_style              TEXT NOT NULL DEFAULT 'frosted_blur',
+                background_color_hex       TEXT,
+                foreground_color_hex       TEXT,
+                dark_background_color_hex  TEXT,
+                dark_foreground_color_hex  TEXT,
+                color_preset_id            TEXT,
+                expanded_frame_json        TEXT NOT NULL,
+                collapsed_frame_json       TEXT NOT NULL,
+                is_minimized               INTEGER NOT NULL DEFAULT 0,
+                minimized_card_ids_json    TEXT NOT NULL DEFAULT '[]',
+                z_index                    INTEGER NOT NULL DEFAULT 0,
+                server_rev                 INTEGER NOT NULL DEFAULT 0,
+                field_timestamps_json      TEXT NOT NULL DEFAULT '{}',
+                extra_fields_json          TEXT NOT NULL DEFAULT '{}',
+                created_at_ms              INTEGER NOT NULL,
+                updated_at_ms              INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
             """)
@@ -362,6 +378,14 @@ public final class SummonSQLiteStore {
         try ensureColumn("profiles", "app_bindings_json", "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumn("profiles", "theme_settings_json", "TEXT")
         try ensureColumn("zones", "tint", "TEXT NOT NULL DEFAULT 'neutral'")
+        try ensureColumn("zones", "zone_description", "TEXT NOT NULL DEFAULT ''")
+        try ensureColumn("zones", "surface_style", "TEXT NOT NULL DEFAULT 'frosted_blur'")
+        try ensureColumn("zones", "background_color_hex", "TEXT")
+        try ensureColumn("zones", "foreground_color_hex", "TEXT")
+        try ensureColumn("zones", "dark_background_color_hex", "TEXT")
+        try ensureColumn("zones", "dark_foreground_color_hex", "TEXT")
+        try ensureColumn("zones", "color_preset_id", "TEXT")
+        try ensureColumn("zones", "extra_fields_json", "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumn("zones", "is_minimized", "INTEGER NOT NULL DEFAULT 0")
         try ensureColumn("zones", "minimized_card_ids_json", "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumn("cards", "presets_json", "TEXT NOT NULL DEFAULT '[]'")
@@ -445,7 +469,9 @@ public final class SummonSQLiteStore {
         var zoneSyncMeta: [UUID: SyncEntityMeta] = [:]
         let zones: [SpatialZone] = try db.query("""
             SELECT id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
-                   is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+                   is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
+                   zone_description, surface_style, background_color_hex, foreground_color_hex,
+                   dark_background_color_hex, dark_foreground_color_hex, color_preset_id
             FROM zones
             ORDER BY z_index ASC, created_at_ms ASC;
             """) { stmt in
@@ -470,6 +496,13 @@ public final class SummonSQLiteStore {
                 : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
             let createdMs = SQLiteDatabase.columnInt64(stmt, index: 11) ?? Self.nowMs()
             let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 12) ?? createdMs
+            let zoneDescription = SQLiteDatabase.columnString(stmt, index: 13) ?? ""
+            let surfaceStyle = SpatialZoneSurfaceStyle(rawValue: SQLiteDatabase.columnString(stmt, index: 14) ?? "frosted_blur") ?? .frostedBlur
+            let bgHex = SQLiteDatabase.columnString(stmt, index: 15)
+            let fgHex = SQLiteDatabase.columnString(stmt, index: 16)
+            let darkBgHex = SQLiteDatabase.columnString(stmt, index: 17)
+            let darkFgHex = SQLiteDatabase.columnString(stmt, index: 18)
+            let colorPresetId = SQLiteDatabase.columnString(stmt, index: 19)
 
             zoneSyncMeta[id] = SyncEntityMeta(syncEnabled: true, serverRev: serverRev, fieldTimestampsMs: fieldTs)
 
@@ -477,7 +510,14 @@ public final class SummonSQLiteStore {
                 id: id,
                 profileId: profileId,
                 title: title,
+                zoneDescription: zoneDescription,
                 tint: tint,
+                surfaceStyle: surfaceStyle,
+                backgroundColorHex: bgHex,
+                foregroundColorHex: fgHex,
+                darkBackgroundColorHex: darkBgHex,
+                darkForegroundColorHex: darkFgHex,
+                colorPresetId: colorPresetId,
                 expandedFrame: expandedFrame,
                 collapsedFrame: collapsedFrame,
                 isMinimized: isMinimized,
@@ -1364,13 +1404,22 @@ public final class SummonSQLiteStore {
     private func upsertZone(_ zone: SpatialZone, meta: SyncEntityMeta) throws {
         try db.execute("""
             INSERT INTO zones (
-                id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+                id, profile_id, title, zone_description, tint, surface_style,
+                background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+                expanded_frame_json, collapsed_frame_json,
                 is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 profile_id = excluded.profile_id,
                 title = excluded.title,
+                zone_description = excluded.zone_description,
                 tint = excluded.tint,
+                surface_style = excluded.surface_style,
+                background_color_hex = excluded.background_color_hex,
+                foreground_color_hex = excluded.foreground_color_hex,
+                dark_background_color_hex = excluded.dark_background_color_hex,
+                dark_foreground_color_hex = excluded.dark_foreground_color_hex,
+                color_preset_id = excluded.color_preset_id,
                 expanded_frame_json = excluded.expanded_frame_json,
                 collapsed_frame_json = excluded.collapsed_frame_json,
                 is_minimized = excluded.is_minimized,
@@ -1383,7 +1432,14 @@ public final class SummonSQLiteStore {
             .text(zone.id.uuidString),
             .text(zone.profileId.uuidString),
             .text(zone.title),
+            .text(zone.zoneDescription),
             .text(zone.tint.rawValue),
+            .text(zone.surfaceStyle.rawValue),
+            zone.backgroundColorHex.map(SQLiteValue.text) ?? .null,
+            zone.foregroundColorHex.map(SQLiteValue.text) ?? .null,
+            zone.darkBackgroundColorHex.map(SQLiteValue.text) ?? .null,
+            zone.darkForegroundColorHex.map(SQLiteValue.text) ?? .null,
+            zone.colorPresetId.map(SQLiteValue.text) ?? .null,
             .text(try encodeJSONString(zone.expandedFrame)),
             .text(try encodeJSONString(zone.collapsedFrame)),
             .integer(zone.isMinimized ? 1 : 0),

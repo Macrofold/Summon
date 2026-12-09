@@ -528,11 +528,11 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
               value={p.reasoningEffort ?? 'default'}
               onChange={(e) => patchPayload({ reasoningEffort: e.target.value as AIReasoningEffort })}
             >
-              <option value="default">Effort: Default</option>
-              <option value="low">Effort: Low</option>
-              <option value="medium">Effort: Medium</option>
-              <option value="high">Effort: High</option>
-              <option value="max">Effort: Max</option>
+              <option value="default">Default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
             </select>
           </label>
         )}

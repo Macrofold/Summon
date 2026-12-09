@@ -45,6 +45,7 @@ struct AITaskResultWindowView: View {
     @State private var discoveredSlashCommands: [AISlashCommandItem] = AIWorkspaceCommandDiscovery.builtInCommands
     @State private var discoveredWorkspaceFiles: [String] = []
     @State private var selectedAutocompleteIndex: Int = 0
+    @State private var dismissedAutocompleteDraft: String? = nil
     @State private var dictation = SpeechDictationController()
     @State private var showApprovalRawDetails: Bool = false
     @State private var dirtyCleanupPrompt: (info: ManagedWorktreeInfo, status: WorktreeDirtyStatus)? = nil
@@ -105,6 +106,7 @@ struct AITaskResultWindowView: View {
     // MARK: - Live Autocomplete Parsing (`/` commands & `@files`)
 
     private var activeSlashQuery: String? {
+        guard isComposerFocused, dismissedAutocompleteDraft != replyDraft else { return nil }
         let trimmedLeft = replyDraft.drop(while: { $0 == " " })
         guard trimmedLeft.hasPrefix("/") else { return nil }
         let afterSlash = String(trimmedLeft.dropFirst())
@@ -114,6 +116,7 @@ struct AITaskResultWindowView: View {
     }
 
     private var activeAtFileQuery: String? {
+        guard isComposerFocused, dismissedAutocompleteDraft != replyDraft else { return nil }
         guard activeSlashQuery == nil else { return nil }
         guard let atIdx = replyDraft.lastIndex(of: "@") else { return nil }
         // Require start of string or whitespace before `@` so email addresses don't trigger
@@ -514,7 +517,7 @@ struct AITaskResultWindowView: View {
             Button {
                 store.openEditor(for: card.id, pushCurrentToBackStack: false)
             } label: {
-                Image(systemName: "pencil")
+                Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                     .frame(width: 24, height: 24)
@@ -806,13 +809,12 @@ struct AITaskResultWindowView: View {
                 }
 
                 if store.settings.developerMode && approval.rawInputJSON != nil {
-                    DisclosureGroup("Raw Request Payload", isExpanded: $showApprovalRawDetails) {
+                    SummonDisclosureSection("Raw Request Payload", isExpanded: $showApprovalRawDetails) {
                         Text(approval.details)
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(theme.textTertiary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 2)
                     }
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(theme.textTertiary)
@@ -1129,10 +1131,8 @@ struct AITaskResultWindowView: View {
                 }
                 .onExitCommand {
                     if !matchingSlashCommands.isEmpty || !matchingAtSuggestions.isEmpty {
-                        isComposerFocused = false
-                        if let panel = NSApp.keyWindow as? OverlayPanel {
-                            panel.resetFocusToCanvasSink()
-                        }
+                        // First Escape dismisses only the autocomplete popover while keeping the cursor in the composer.
+                        dismissedAutocompleteDraft = replyDraft
                     } else {
                         isComposerFocused = false
                         if let panel = NSApp.keyWindow as? OverlayPanel {

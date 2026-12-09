@@ -694,18 +694,26 @@ export class InMemoryDbPool implements DbPool {
           workspace_id: wsId,
           owner_user_id: String(p[2]),
           title: String(p[3]),
-          tint: String(p[4]),
-          expanded_frame: p[5] as ZoneRow['expanded_frame'],
-          collapsed_frame: p[6] as ZoneRow['collapsed_frame'],
-          is_minimized: Boolean(p[7]),
-          minimized_card_ids: (typeof p[8] === 'string' ? JSON.parse(p[8]) : p[8]) ?? [],
-          z_index: Number(p[9]),
+          zone_description: String(p[4] ?? ''),
+          tint: String(p[5]),
+          surface_style: String(p[6] || 'frosted_blur'),
+          background_color_hex: p[7] == null ? null : String(p[7]),
+          foreground_color_hex: p[8] == null ? null : String(p[8]),
+          dark_background_color_hex: p[9] == null ? null : String(p[9]),
+          dark_foreground_color_hex: p[10] == null ? null : String(p[10]),
+          color_preset_id: p[11] == null ? null : String(p[11]),
+          expanded_frame: p[12] as ZoneRow['expanded_frame'],
+          collapsed_frame: p[13] as ZoneRow['collapsed_frame'],
+          is_minimized: Boolean(p[14]),
+          minimized_card_ids: (typeof p[15] === 'string' ? JSON.parse(p[15]) : p[15]) ?? [],
+          z_index: Number(p[16]),
+          extra_fields: (p[17] as Record<string, unknown>) ?? {},
           server_rev: 1,
-          field_timestamps: (p[10] as Record<string, unknown>) ?? {},
+          field_timestamps: (p[18] as Record<string, unknown>) ?? {},
           deleted_at: null,
           deleted_by_device_id: null,
-          created_at: String(p[11]),
-          updated_at: String(p[12])
+          created_at: String(p[19]),
+          updated_at: String(p[20])
         };
         this.state.zones.push(row);
         return [row];
@@ -717,17 +725,25 @@ export class InMemoryDbPool implements DbPool {
         );
         if (!z) return [];
         z.title = String(p[2]);
-        z.tint = String(p[3]);
-        z.expanded_frame = p[4] as ZoneRow['expanded_frame'];
-        z.collapsed_frame = p[5] as ZoneRow['collapsed_frame'];
-        z.is_minimized = Boolean(p[6]);
-        z.minimized_card_ids = (typeof p[7] === 'string' ? JSON.parse(p[7]) : p[7]) ?? [];
-        z.z_index = Number(p[8]);
-        z.server_rev = Number(p[9]);
-        z.field_timestamps = (p[10] as Record<string, unknown>) ?? {};
+        z.zone_description = String(p[3] ?? '');
+        z.tint = String(p[4]);
+        z.surface_style = String(p[5] || 'frosted_blur');
+        z.background_color_hex = p[6] == null ? null : String(p[6]);
+        z.foreground_color_hex = p[7] == null ? null : String(p[7]);
+        z.dark_background_color_hex = p[8] == null ? null : String(p[8]);
+        z.dark_foreground_color_hex = p[9] == null ? null : String(p[9]);
+        z.color_preset_id = p[10] == null ? null : String(p[10]);
+        z.expanded_frame = p[11] as ZoneRow['expanded_frame'];
+        z.collapsed_frame = p[12] as ZoneRow['collapsed_frame'];
+        z.is_minimized = Boolean(p[13]);
+        z.minimized_card_ids = (typeof p[14] === 'string' ? JSON.parse(p[14]) : p[14]) ?? [];
+        z.z_index = Number(p[15]);
+        z.extra_fields = (p[16] as Record<string, unknown>) ?? {};
+        z.server_rev = Number(p[17]);
+        z.field_timestamps = (p[18] as Record<string, unknown>) ?? {};
         z.deleted_at = null;
         z.deleted_by_device_id = null;
-        z.updated_at = String(p[11]);
+        z.updated_at = String(p[19]);
         return [z];
       }
 

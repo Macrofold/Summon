@@ -49,9 +49,8 @@ export const InlineMergeTagFillerModal: React.FC = () => {
   const recentByKey = localOverride?.recentPlaceholderValues ?? {};
   const hasLastUsed = Object.keys(lastUsedValues).length > 0;
 
-  const initialRemember = Boolean(
-    (card?.typePayload as BaseCardOptionsPayload | null | undefined)?.rememberLastUsedInputs
-  );
+  const initialRemember =
+    (card?.typePayload as BaseCardOptionsPayload | null | undefined)?.rememberLastUsedInputs !== false;
 
   const [values, setValues] = useState<Record<string, string>>({});
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
@@ -67,7 +66,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
 
   useEffect(() => {
     if (!session || !card) return;
-    const rem = Boolean((card.typePayload as BaseCardOptionsPayload | null | undefined)?.rememberLastUsedInputs);
+    const rem = (card.typePayload as BaseCardOptionsPayload | null | undefined)?.rememberLastUsedInputs !== false;
     const defPreset = (card.presets ?? []).find((p) => p.isDefaultPreset) ?? null;
     setRememberLastUsed(rem);
     setSelectedPresetId(defPreset?.id ?? null);

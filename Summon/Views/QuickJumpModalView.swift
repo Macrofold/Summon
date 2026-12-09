@@ -91,7 +91,7 @@ struct QuickJumpModalView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(theme.iconAccent)
-                TextField("Jump to any card… (Enter runs, ⌘E edits, ⌘P pins)", text: $query)
+                TextField("Jump to any card…", text: $query)
                     .textFieldStyle(.plain)
                     .font(LumenFontRegistry.uiFont(size: 14))
                     .foregroundStyle(theme.textPrimary)
@@ -179,6 +179,7 @@ struct QuickJumpModalView: View {
                                         RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                                             .strokeBorder(selected ? theme.border : Color.clear, lineWidth: 1)
                                     )
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .id(entry.id)

@@ -229,20 +229,8 @@ export const SettingsApp: React.FC = () => {
           <button
             key={item.id}
             type="button"
+            className={`summon-nav-item${tab === item.id ? ' active' : ''}`}
             onClick={() => setTab(item.id)}
-            style={{
-              textAlign: 'left',
-              padding: '8px 10px',
-              borderRadius: 8,
-              border: 'none',
-              background: tab === item.id ? 'var(--accent)' : 'transparent',
-              color: tab === item.id ? 'var(--accent-text)' : 'var(--text-primary)',
-              fontWeight: tab === item.id ? 600 : 500,
-              fontSize: 13,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
           >
             <IconGlyph lucideName={item.icon} size={15} />
             {item.label}
@@ -408,8 +396,8 @@ export const SettingsApp: React.FC = () => {
             </label>
 
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', paddingTop: 2 }}>
-              <strong>Canvas tip:</strong> Cards, zones, and floating windows snap to the subtle 16-pt grid by default. Hold{' '}
-              <strong>Shift</strong> while dragging or resizing for free placement.
+              <strong>Canvas tip:</strong> Cards, zones, and floating windows move freely by default. Hold{' '}
+              <strong>Shift</strong> while dragging or resizing to snap to the 16-pt alignment grid.
             </div>
 
             </div>

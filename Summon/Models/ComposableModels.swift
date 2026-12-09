@@ -1073,8 +1073,8 @@ public enum SpatialZoneTint: String, Codable, CaseIterable, Identifiable, Hashab
 }
 
 /// Visual grouping frame rendered at Layer 2.5 strictly behind dedicated cards, supporting independent
-/// 8-edge-resizable expanded and collapsed geometries.
-public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable {
+/// 8-edge-resizable expanded and collapsed geometries, frosted blur by default, and full shared Appearance customization.
+public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable, CanvasColorCustomizable {
     public static let defaultExpandedSize = CGSize(width: 420, height: 320)
     public static let minimumExpandedSize = CGSize(width: 180, height: 120)
     public static let defaultCollapsedSize = CGSize(width: 112, height: 112)
@@ -1083,7 +1083,14 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable 
     public var id: UUID
     public var profileId: UUID
     public var title: String
+    public var zoneDescription: String
     public var tint: SpatialZoneTint
+    public var surfaceStyle: SpatialZoneSurfaceStyle
+    public var backgroundColorHex: String?
+    public var foregroundColorHex: String?
+    public var darkBackgroundColorHex: String?
+    public var darkForegroundColorHex: String?
+    public var colorPresetId: String?
     public var expandedFrame: StoredRect
     public var collapsedFrame: StoredRect
     public var isMinimized: Bool
@@ -1096,7 +1103,14 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable 
         id: UUID = UUID(),
         profileId: UUID,
         title: String = "Zone",
+        zoneDescription: String = "",
         tint: SpatialZoneTint = .neutral,
+        surfaceStyle: SpatialZoneSurfaceStyle = .frostedBlur,
+        backgroundColorHex: String? = nil,
+        foregroundColorHex: String? = nil,
+        darkBackgroundColorHex: String? = nil,
+        darkForegroundColorHex: String? = nil,
+        colorPresetId: String? = nil,
         expandedFrame: StoredRect = StoredRect(x: 60, y: 80, width: 420, height: 320),
         collapsedFrame: StoredRect? = nil,
         isMinimized: Bool = false,
@@ -1108,7 +1122,14 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable 
         self.id = id
         self.profileId = profileId
         self.title = title
+        self.zoneDescription = zoneDescription
         self.tint = tint
+        self.surfaceStyle = surfaceStyle
+        self.backgroundColorHex = backgroundColorHex
+        self.foregroundColorHex = foregroundColorHex
+        self.darkBackgroundColorHex = darkBackgroundColorHex
+        self.darkForegroundColorHex = darkForegroundColorHex
+        self.colorPresetId = colorPresetId
         self.expandedFrame = expandedFrame
         self.collapsedFrame = collapsedFrame ?? StoredRect(
             x: expandedFrame.x,
@@ -1128,7 +1149,14 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable 
         self.id = try c.decode(UUID.self, forKey: .id)
         self.profileId = try c.decode(UUID.self, forKey: .profileId)
         self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Zone"
+        self.zoneDescription = try c.decodeIfPresent(String.self, forKey: .zoneDescription) ?? ""
         self.tint = try c.decodeIfPresent(SpatialZoneTint.self, forKey: .tint) ?? .neutral
+        self.surfaceStyle = try c.decodeIfPresent(SpatialZoneSurfaceStyle.self, forKey: .surfaceStyle) ?? .frostedBlur
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex)
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex)
+        self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
+        self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
+        self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
         let expanded = try c.decodeIfPresent(StoredRect.self, forKey: .expandedFrame)
             ?? StoredRect(x: 60, y: 80, width: 420, height: 320)
         self.expandedFrame = expanded
@@ -1143,6 +1171,55 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable 
 
     public var activeFrame: StoredRect {
         isMinimized ? collapsedFrame : expandedFrame
+    }
+
+    public var hasCustomSurfaceColors: Bool {
+        if colorPresetId == ColorPalette.themeDefault.id { return false }
+        return colorPresetId != nil
+            || backgroundColorHex != nil
+            || foregroundColorHex != nil
+            || darkBackgroundColorHex != nil
+            || darkForegroundColorHex != nil
+    }
+
+    public var elementDescription: String { zoneDescription }
+    public var canvasFrame: StoredRect { activeFrame }
+    public var elementDisplayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Zone" : trimmed
+    }
+    public var elementTypeBadge: (symbol: String, label: String) {
+        ("rectangle.dashed", "Spatial Zone")
+    }
+
+    public var surfaceColors: SurfaceColorAppearance {
+        get {
+            if !hasCustomSurfaceColors {
+                return SurfaceColorAppearance()
+            }
+            return SurfaceColorAppearance(
+                backgroundColorHex: backgroundColorHex ?? ColorPalette.themeDefault.backgroundHex,
+                foregroundColorHex: foregroundColorHex ?? ColorPalette.themeDefault.foregroundHex,
+                darkBackgroundColorHex: darkBackgroundColorHex,
+                darkForegroundColorHex: darkForegroundColorHex,
+                colorPresetId: colorPresetId
+            )
+        }
+        set {
+            if newValue.usesThemeDefaultSurface {
+                backgroundColorHex = nil
+                foregroundColorHex = nil
+                darkBackgroundColorHex = nil
+                darkForegroundColorHex = nil
+                colorPresetId = nil
+            } else {
+                backgroundColorHex = newValue.backgroundColorHex
+                foregroundColorHex = newValue.foregroundColorHex
+                darkBackgroundColorHex = newValue.darkBackgroundColorHex
+                darkForegroundColorHex = newValue.darkForegroundColorHex
+                colorPresetId = newValue.colorPresetId
+            }
+        }
     }
 }
 

@@ -387,6 +387,8 @@ private struct MasterListRowView: View {
                     }
                     Spacer(minLength: 4)
                 }
+                .padding(.leading, 8)
+                .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -396,7 +398,7 @@ private struct MasterListRowView: View {
             Button {
                 store.openEditor(for: card.id, pushCurrentToBackStack: false)
             } label: {
-                Image(systemName: "pencil")
+                Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                     .frame(width: 24, height: 24)
@@ -404,6 +406,7 @@ private struct MasterListRowView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(Color.primary.opacity(isHovering || isRowFocused ? 0.08 : 0.0))
                     )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .opacity(isHovering || isRowFocused || isEditing ? 1.0 : 0.001)
@@ -430,14 +433,14 @@ private struct MasterListRowView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(card.isDedicatedVisible ? theme.accent.opacity(0.14) : theme.subtleFill)
                     )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.trailing, 8)
             .summonTooltip(card.isDedicatedVisible ? "Hide from canvas" : "Show on canvas", subtitle: card.isDedicatedVisible ? "Keep in list only" : "Display dedicated card on canvas")
             .accessibilityLabel("Show dedicated card for \(card.displayTitle)")
             .accessibilityValue(card.isDedicatedVisible ? "Visible on canvas" : "List only")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(rowBackground(isEditing: isEditing))

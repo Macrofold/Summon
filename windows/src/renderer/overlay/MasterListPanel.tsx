@@ -1,18 +1,16 @@
 // Virtualized (@tanstack/react-virtual) movable & 8-edge-resizable Master List Panel.
 // Handles 3,000+ cards smoothly at 60 FPS with 3-tier search, Profile switcher, +New, and Settings.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import {
-  adaptedMasterListFrame,
-  clampedSnappedOrigin,
-} from '../../shared/geometryAdapter';
+import { adaptedMasterListFrame } from '../../shared/geometryAdapter';
 import { resolveCardColorsForTheme } from '../../shared/themes';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect, cardDisplayTitle } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { PlatformBrandBadge } from '../components/InstantTooltip';
 import { SummonLogoKeyMark } from '../components/SummonBrandMark';
+import { useFloatingWindowFrame } from '../hooks/useFloatingWindowFrame';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
@@ -39,22 +37,13 @@ export const MasterListPanel: React.FC = () => {
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
-  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
   const [query, setQuery] = useState('');
-  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dragRef = useRef<{
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-    latest: StoredRect;
-  } | null>(null);
 
   const results = useMemo(
     () => searchIndexedCards(query, activeProfileId, searchIndex, null),
@@ -86,78 +75,37 @@ export const MasterListPanel: React.FC = () => {
     };
   }, [activeProfileId]);
 
-  if (!activeProfile) return null;
-
-  const adapted = adaptedMasterListFrame(activeProfile.masterListFrame, usableSize);
-  const activeFrame = liveFrame ?? adapted;
-
-  const beginDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button, select, input')) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: activeFrame.x,
-      originY: activeFrame.y,
-      latest: { ...activeFrame },
-    };
-  };
-
-  const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
-    const raw = {
-      x: drag.originX + (e.clientX - drag.startX),
-      y: drag.originY + (e.clientY - drag.startY),
-    };
-    const clamped = clampedSnappedOrigin(
-      raw,
-      { width: activeFrame.width, height: activeFrame.height },
-      usableSize,
-      shouldSnap
-    );
-    const next: StoredRect = { ...activeFrame, x: clamped.x, y: clamped.y };
-    drag.latest = next;
-    setLiveFrame(next);
-    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
-  };
-
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    dragRef.current = null;
-    setActiveSnapGuide(null);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-    setLiveFrame(null);
-    if (drag.latest.x !== drag.originX || drag.latest.y !== drag.originY) {
-      void mutate({
+  const adapted = adaptedMasterListFrame(
+    activeProfile?.masterListFrame ?? { x: 24, y: 24, width: 320, height: 520 },
+    usableSize
+  );
+  const activeProfileRefId = activeProfile?.id ?? null;
+  const handleCommitMasterListFrame = useCallback(
+    async (finalFrame: StoredRect) => {
+      if (!activeProfileRefId) return false;
+      const res = await mutate({
         type: 'updateProfileMasterListFrame',
-        profileId: activeProfile.id,
-        frame: drag.latest,
+        profileId: activeProfileRefId,
+        frame: finalFrame,
       });
-    }
-  };
+      return res.ok;
+    },
+    [activeProfileRefId, mutate]
+  );
 
-  const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    setActiveSnapGuide(null);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-    setLiveFrame(null);
-  };
+  const { panelRef, activeFrame, headerDragHandlers, onResizePreview, onResizeCommit } =
+    useFloatingWindowFrame({
+      adaptedFrame: adapted,
+      usableSize,
+      margin: 12,
+      onCommitFrame: handleCommitMasterListFrame,
+    });
+
+  if (!activeProfile) return null;
 
   return (
     <div
+      ref={panelRef}
       className={`summon-panel${highContrast ? ' high-contrast' : ''}`}
       style={{
         position: 'absolute',
@@ -189,10 +137,7 @@ export const MasterListPanel: React.FC = () => {
           cursor: 'grab',
           flexShrink: 0,
         }}
-        onPointerDown={beginDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={cancelDrag}
+        {...headerDragHandlers}
       >
         {/* Row 1: Logo + full-width Workspace Picker (never crushed!) + Primary + New Card/Zone CTA */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -396,120 +341,136 @@ export const MasterListPanel: React.FC = () => {
                   }}
                 >
                   <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      if (!card.isDedicatedVisible) {
-                        void mutate({ type: 'updateCard', cardId: card.id, patch: { isDedicatedVisible: true } });
-                      }
-                      void mutate({ type: 'bringCardToFront', cardId: card.id });
-                      setHighlightedCardId(card.id);
-                      focusSurface({ kind: 'card', cardId: card.id });
+                    onMouseEnter={() => setHighlightedCardId(card.id)}
+                    onMouseLeave={() => setHighlightedCardId(null)}
+                    style={{
+                      height: '100%',
+                      padding: '0 6px 0 0',
+                      borderRadius: 9,
+                      border: '1px solid transparent',
+                      background: 'var(--bg-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPinned) {
+                          void window.summon.pinFocus?.(card.id);
+                          return;
+                        }
                         if (!card.isDedicatedVisible) {
                           void mutate({ type: 'updateCard', cardId: card.id, patch: { isDedicatedVisible: true } });
                         }
                         void mutate({ type: 'bringCardToFront', cardId: card.id });
                         setHighlightedCardId(card.id);
                         focusSurface({ kind: 'card', cardId: card.id });
-                      }
-                    }}
-                    onMouseEnter={() => setHighlightedCardId(card.id)}
-                    onMouseLeave={() => setHighlightedCardId(null)}
-                    style={{
-                      height: '100%',
-                      padding: '0 8px',
-                      borderRadius: 9,
-                      border: '1px solid transparent',
-                      background: 'var(--bg-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div
+                      }}
                       style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: 6,
-                        background: rowColors.backgroundHex,
-                        color: rowColors.foregroundHex,
-                        border: '1px solid var(--border)',
+                        flex: 1,
+                        minWidth: 0,
+                        height: '100%',
+                        padding: '0 4px 0 8px',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'inherit',
+                        textAlign: 'left',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
+                        gap: 8,
+                        cursor: 'pointer',
                       }}
                     >
-                      {isLive ? (
-                        <span className="live-status-dot" />
-                      ) : card.cardType === 'ai_task' || card.cardType === 'ai_chat' ? (
-                        <PlatformBrandBadge
-                          providerId={(card.typePayload as { providerId?: string } | null)?.providerId}
-                          size={14}
-                        />
-                      ) : (
-                        <IconGlyph
-                          symbolName={card.labelMode === 'icon' ? card.symbolName : CARD_TYPE_META[card.cardType].badgeIconName}
-                          fallbackCardType={card.cardType}
-                          size={12}
-                        />
-                      )}
-                    </div>
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
-                          fontWeight: 600,
-                          fontSize: 12.5,
+                          width: 22,
+                          height: 22,
+                          borderRadius: 6,
+                          background: rowColors.backgroundHex,
+                          color: rowColors.foregroundHex,
+                          border: '1px solid var(--border)',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 6,
+                          justifyContent: 'center',
+                          flexShrink: 0,
                         }}
                       >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {card.title || CARD_TYPE_META[card.cardType].displayName}
-                        </span>
-                        {aiBadge === 'running' && (
-                          <span style={{ fontSize: 10, color: 'var(--accent)', flexShrink: 0 }}>Running</span>
-                        )}
-                        {aiBadge === 'needsInput' && (
-                          <span style={{ fontSize: 10, color: '#f59e0b', flexShrink: 0 }}>Needs input</span>
-                        )}
-                        {aiBadge === 'completed' && (
-                          <span style={{ fontSize: 10, color: '#22c55e', flexShrink: 0 }}>✓ Ready</span>
+                        {isLive ? (
+                          <span className="live-status-dot" />
+                        ) : card.cardType === 'ai_task' || card.cardType === 'ai_chat' ? (
+                          <PlatformBrandBadge
+                            providerId={(card.typePayload as { providerId?: string } | null)?.providerId}
+                            size={14}
+                          />
+                        ) : (
+                          <IconGlyph
+                            symbolName={card.labelMode === 'icon' ? card.symbolName : CARD_TYPE_META[card.cardType].badgeIconName}
+                            fallbackCardType={card.cardType}
+                            size={12}
+                          />
                         )}
                       </div>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-secondary)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {res.matchedExcerpt
-                          ? `${res.tier ? `${SEARCH_TIER_LABEL[res.tier]}: ` : ''}${res.matchedExcerpt.text}`
-                          : card.cardDescription || CARD_TYPE_META[card.cardType].displayName}
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 12.5,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {card.title || CARD_TYPE_META[card.cardType].displayName}
+                          </span>
+                          {aiBadge === 'running' && (
+                            <span style={{ fontSize: 10, color: 'var(--accent)', flexShrink: 0 }}>Running</span>
+                          )}
+                          {aiBadge === 'needsInput' && (
+                            <span style={{ fontSize: 10, color: '#f59e0b', flexShrink: 0 }}>Needs input</span>
+                          )}
+                          {aiBadge === 'completed' && (
+                            <span style={{ fontSize: 10, color: '#22c55e', flexShrink: 0 }}>✓ Ready</span>
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-secondary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {res.matchedExcerpt
+                            ? `${res.tier ? `${SEARCH_TIER_LABEL[res.tier]}: ` : ''}${res.matchedExcerpt.text}`
+                            : card.cardDescription || CARD_TYPE_META[card.cardType].displayName}
+                        </div>
                       </div>
-                    </div>
+                    </button>
 
                     <button
                       type="button"
                       className="summon-icon-btn"
-                      title={isPinned ? 'Unpin floating card' : 'Pin floating card'}
-                      style={{ color: isPinned ? 'var(--accent)' : undefined }}
+                      title={isPinned ? 'Pinned — click to unpin' : 'Pin floating card'}
+                      style={
+                        isPinned
+                          ? {
+                              color: 'var(--icon-accent, var(--accent))',
+                              background: 'rgba(75, 85, 200, 0.14)',
+                              border: '1px solid rgba(75, 85, 200, 0.38)',
+                            }
+                          : undefined
+                      }
                       onClick={(e) => {
                         e.stopPropagation();
                         void window.summon.pinToggle(card.id);
                       }}
                     >
-                      <IconGlyph lucideName={isPinned ? 'PinOff' : 'Pin'} size={13} />
+                      <IconGlyph lucideName="Pin" size={13} />
                     </button>
 
                     <button
@@ -533,7 +494,7 @@ export const MasterListPanel: React.FC = () => {
                         openCardEditor(card.id);
                       }}
                     >
-                      <IconGlyph lucideName="Pencil" size={13} />
+                      <IconGlyph lucideName="SlidersHorizontal" size={13} />
                     </button>
                   </div>
                 </div>
@@ -547,15 +508,8 @@ export const MasterListPanel: React.FC = () => {
         frame={activeFrame}
         minSize={MIN_MASTER_LIST_SIZE}
         usableSize={usableSize}
-        onResizePreview={(next) => setLiveFrame(next)}
-        onResizeCommit={(final) => {
-          setLiveFrame(null);
-          void mutate({
-            type: 'updateProfileMasterListFrame',
-            profileId: activeProfile.id,
-            frame: final,
-          });
-        }}
+        onResizePreview={onResizePreview}
+        onResizeCommit={onResizeCommit}
       />
     </div>
   );

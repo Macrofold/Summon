@@ -241,8 +241,22 @@ struct ExpandedBrowserCardView: View {
             .background(Capsule().fill(theme.inputBackground))
             .overlay(Capsule().strokeBorder(theme.border, lineWidth: 0.85))
 
-            // Top-right actions: Open in System Browser (↗) + Settings Menu (•••)
+            // Top-right actions: Pin to Desktop + Open in System Browser (↗) + Settings Menu (•••)
             HStack(spacing: 5) {
+                Button {
+                    store.onTogglePinCard?(card.id)
+                } label: {
+                    Image(systemName: "pin")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(theme.subtleFill.opacity(0.85)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Pin to desktop", subtitle: "Keep this browser floating above other apps")
+                .accessibilityLabel("Pin to desktop")
+
                 Button {
                     session.openCurrentURLInSystemBrowser(fallbackHomeURL: card.browserURL)
                 } label: {
@@ -251,6 +265,7 @@ struct ExpandedBrowserCardView: View {
                         .foregroundStyle(theme.textPrimary)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(theme.subtleFill.opacity(0.85)))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .summonTooltip("Open in default browser")
@@ -322,6 +337,7 @@ struct ExpandedBrowserCardView: View {
                 Image(systemName: "chevron.up")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -331,6 +347,7 @@ struct ExpandedBrowserCardView: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -340,6 +357,7 @@ struct ExpandedBrowserCardView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10.5, weight: .semibold))
                     .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -405,6 +423,7 @@ struct ExpandedBrowserCardView: View {
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(theme.textSecondary)
                             .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .summonTooltip("Reset zoom to 100%")
@@ -430,7 +449,7 @@ struct ExpandedBrowserCardView: View {
                 isMenuPopoverOpen = false
                 session.navigate(to: card.browserURL)
             }
-            menuRow("Set current page as Home URL", icon: "pin") {
+            menuRow("Set current page as Home URL", icon: "bookmark") {
                 isMenuPopoverOpen = false
                 store.updateBrowserURL(cardId: card.id, url: session.currentURLString)
             }

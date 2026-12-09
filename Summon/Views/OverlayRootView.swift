@@ -33,6 +33,7 @@ private struct OverlayThemedCanvasView: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
+        let safeInsets = store.overlaySafeInsets
         let profileTheme = store.activeThemeSettings
         let hasActiveBackdropBlur = !reduceTransparency
             && profileTheme.backdropBlurStyle != .none
@@ -40,6 +41,7 @@ private struct OverlayThemedCanvasView: View {
 
         ZStack(alignment: .topLeading) {
             // 1. Live behind-window frosted-glass blur (respecting macOS Reduce Transparency) + Light/Dark backdrop tint
+            // Always covers 100% edge-to-edge screen bounds (including behind auto-hiding Docks / menu bars / Stage Manager).
             ZStack {
                 if !reduceTransparency {
                     BackdropBlurLayer(
@@ -58,55 +60,71 @@ private struct OverlayThemedCanvasView: View {
                 .onTapGesture(perform: onDismissBackdrop)
                 .accessibilityLabel("Dismiss Summon backdrop")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
 
-            // 2. Subtle 16-point Shift-to-grid visual guides — isolated so 60 Hz drag moves don't redraw cards
-            ShiftGridOverlayLayer(store: store)
-                .allowsHitTesting(false)
+            // Interactive canvas layers positioned cleanly inside safe insets (below macOS menu bar & clear of Dock)
+            ZStack(alignment: .topLeading) {
+                // 2. Crisp 16-point Shift-to-grid visual guides — isolated so 60 Hz drag moves don't redraw cards
+                ShiftGridOverlayLayer(store: store)
+                    .allowsHitTesting(false)
 
-            // 2.5 Dual-Shape Minimizable Spatial Zones (isolated ZStack strictly behind Dedicated Cards & all windows!)
-            SpatialZonesLayerView(store: store)
+                // 2.5 Dual-Shape Minimizable Spatial Zones (isolated ZStack strictly behind Dedicated Cards & all windows!)
+                SpatialZonesLayerView(store: store)
 
-            // 3. Dedicated Canvas Cards — positioned via .offset so hit-testing & focus never bleed outside card bounds
-            DedicatedCardsLayer(
-                store: store,
-                onHoverCardChanged: handleCardHover,
-                onFocusCardChanged: handleCardFocus
+                // 3. Dedicated Canvas Cards — positioned via .offset so hit-testing & focus never bleed outside card bounds
+                DedicatedCardsLayer(
+                    store: store,
+                    onHoverCardChanged: handleCardHover,
+                    onFocusCardChanged: handleCardFocus
+                )
+
+                // 4. Soft Ambient Glow Highlight — radiates cleanly around referenced/hovered target cards
+                TargetHighlightLayer(store: store)
+                    .allowsHitTesting(false)
+
+                // 5. Floating Hover Description surface (below/above card; instant 0 ms appear/disappear)
+                HoverDescriptionLayer(
+                    store: store,
+                    onHoverPopoverChanged: handleDescriptionHover
+                )
+
+                // 6. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
+                FloatingCardWindowsLayer(store: store)
+
+                // 7. Floating Shared Card Editor (opens contextually right next to target card)
+                EditorLayer(store: store)
+
+                // 8. Movable Centered Top Control Bar (with Cards Dropdown button), Copy Confirmation & Status Banners
+                OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
+
+                // 9. In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
+                MasterListDropdownOverlayLayer(store: store)
+                ProfileSwitcherOverlayLayer(store: store)
+                ThemePickerOverlayLayer(store: store, onOpenSettings: onOpenSettings)
+
+                // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
+                OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
+            }
+            .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
+            .offset(x: safeInsets.leading, y: safeInsets.top)
+            .coordinateSpace(name: "canvasSpace")
+
+            // 11. Universal Instant (0 ms) Styled Tooltip Host — MUST live in full-panel coordinates (NOT inside safeInsets offset)
+            // because `TooltipAnchorViewBox.windowTopLeftRect()` already reports full OverlayPanel window coordinates.
+            SummonTooltipOverlayHost(
+                manager: store.tooltipManager,
+                containerSize: CGSize(
+                    width: usableSize.width + safeInsets.leading + safeInsets.trailing,
+                    height: usableSize.height + safeInsets.top + safeInsets.bottom
+                )
             )
-
-            // 4. Soft Ambient Glow Highlight — radiates cleanly around referenced/hovered target cards
-            TargetHighlightLayer(store: store)
-                .allowsHitTesting(false)
-
-            // 5. Floating Hover Description surface (below/above card; instant 0 ms appear/disappear)
-            HoverDescriptionLayer(
-                store: store,
-                onHoverPopoverChanged: handleDescriptionHover
-            )
-
-            // 6. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
-            FloatingCardWindowsLayer(store: store)
-
-            // 7. Floating Shared Card Editor (opens contextually right next to target card)
-            EditorLayer(store: store)
-
-            // 8. Movable Centered Top Control Bar (with Cards Dropdown button), Copy Confirmation & Status Banners
-            OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
-
-            // 9. In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
-            MasterListDropdownOverlayLayer(store: store)
-            ProfileSwitcherOverlayLayer(store: store)
-            ThemePickerOverlayLayer(store: store, onOpenSettings: onOpenSettings)
-
-            // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
-            OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
-
-            // 11. Universal Instant (0 ms) Styled Tooltip Host
-            SummonTooltipOverlayHost(manager: store.tooltipManager, containerSize: usableSize)
         }
         .environment(\.hasActiveWindowBackdropBlur, hasActiveBackdropBlur)
-        .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
-        .coordinateSpace(name: "canvasSpace")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: store.isOverlayVisible && (store.hasActiveEditor || store.hasActiveModalOrPopover)) { _, hasFrontOverlayUI in
+            store.onSyncPinnedWindowLevel?(hasFrontOverlayUI)
+        }
     }
 
     // MARK: - Hover Description Timing (§6.2, A08)
@@ -209,17 +227,17 @@ private enum ShiftGridTileCache {
         ctx.scaleBy(x: scale, y: scale)
         ctx.clear(CGRect(x: 0, y: 0, width: spacing, height: spacing))
 
-        // Subtle 0.5 pt grid hairlines along x=0 and y=0 (whisper-quiet while snapping)
-        let lineAlpha: CGFloat = isDark ? 0.042 : 0.032
+        // Crisp 0.5 pt grid hairlines along x=0 and y=0 (clearly visible while holding Shift)
+        let lineAlpha: CGFloat = isDark ? 0.12 : 0.10
         let rgb: CGFloat = isDark ? 1.0 : 0.0
         ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: lineAlpha)
         ctx.fill(CGRect(x: 0, y: 0, width: spacing, height: 0.5))
         ctx.fill(CGRect(x: 0, y: 0, width: 0.5, height: spacing))
 
-        // Delicate 1.4 pt intersection dot centered cleanly at the (0.25, 0.25) hairline crossing
-        let dotAlpha: CGFloat = isDark ? 0.11 : 0.09
+        // Crisp 1.8 pt intersection dot centered cleanly at the (0.25, 0.25) hairline crossing
+        let dotAlpha: CGFloat = isDark ? 0.30 : 0.25
         ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: dotAlpha)
-        let r: CGFloat = 0.7
+        let r: CGFloat = 0.9
         for ox in [0.25, spacing + 0.25] {
             for oy in [0.25, spacing + 0.25] {
                 ctx.fillEllipse(in: CGRect(x: ox - r, y: oy - r, width: r * 2, height: r * 2))
@@ -250,16 +268,16 @@ private struct ShiftGridOverlayLayer: View {
 
                 if let snap = store.activeSnapPoint {
                     Canvas { context, size in
-                        let guideColor = theme.accent.opacity(0.26)
+                        let guideColor = theme.accent.opacity(0.58)
                         var hLine = Path()
                         hLine.move(to: CGPoint(x: 0, y: snap.y))
                         hLine.addLine(to: CGPoint(x: size.width, y: snap.y))
-                        context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
+                        context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 1.0, dash: [4, 4]))
 
                         var vLine = Path()
                         vLine.move(to: CGPoint(x: snap.x, y: 0))
                         vLine.addLine(to: CGPoint(x: snap.x, y: size.height))
-                        context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
+                        context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 1.0, dash: [4, 4]))
                     }
                     .frame(width: usableSize.width, height: usableSize.height)
                 }
@@ -317,7 +335,7 @@ private struct HoverDescriptionLayer: View {
                   descCard.isDedicatedVisible,
                   !store.pinnedCardIds.contains(descCard.id),
                   (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text && !descCard.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)),
-                  store.editingCardId == nil else {
+                  !store.hasActiveEditor else {
                 return []
             }
             return [descCard]
@@ -344,8 +362,17 @@ private struct EditorLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        if let editingCard = store.editingCard {
-            CardEditorView(card: editingCard, store: store)
+        switch store.editingTarget {
+        case .card(let cardId):
+            if let editingCard = store.card(by: cardId) {
+                CardEditorView(card: editingCard, store: store)
+            }
+        case .zone(let zoneId):
+            if let editingZone = store.zone(by: zoneId) {
+                ZoneEditorView(zone: editingZone, store: store)
+            }
+        case nil:
+            EmptyView()
         }
     }
 }
@@ -549,12 +576,12 @@ private struct OverlayTopChromeLayer: View {
                             onDragStarted: {
                                 dragState.isDragging = true
                                 dragStartOrigin = baseBarFrame.origin
-                                let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+                                let shouldSnap = NSEvent.modifierFlags.contains(.shift)
                                 store.isShiftSnappingActive = shouldSnap
                                 let barSize = baseBarFrame.size
                                 store.activeShiftDragHandler = { shiftHeld in
                                     guard dragState.isDragging, let raw = rawDragOrigin else { return }
-                                    let nextSnapEnabled = !shiftHeld
+                                    let nextSnapEnabled = shiftHeld
                                     if store.isShiftSnappingActive != nextSnapEnabled {
                                         store.isShiftSnappingActive = nextSnapEnabled
                                     }
@@ -578,7 +605,7 @@ private struct OverlayTopChromeLayer: View {
                                 guard let start = dragStartOrigin else { return }
                                 let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
                                 rawDragOrigin = raw
-                                let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+                                let shouldSnap = NSEvent.modifierFlags.contains(.shift)
                                 if store.isShiftSnappingActive != shouldSnap {
                                     store.isShiftSnappingActive = shouldSnap
                                 }
@@ -612,7 +639,7 @@ private struct OverlayTopChromeLayer: View {
                         )
                     }
                     .frame(width: 24, height: controlHeight)
-                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift for free placement")
+                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap to grid")
                     .accessibilityLabel("Move control bar")
 
                     // Role / Profile switcher pill (`.sm-hud-role`) with Summon foil-key logo mark

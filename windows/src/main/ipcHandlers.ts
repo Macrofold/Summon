@@ -3,13 +3,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
-import {
-  MANAGED_VAULT_MAX_BOARD_BYTES,
-  MANAGED_VAULT_MAX_FILE_BYTES,
-  validateLauncherUrlTarget,
-} from '../shared/launcherAndMacro';
+import { validateLauncherUrlTarget } from '../shared/launcherAndMacro';
 import {
   FileBoardItem,
   newUpperUUID,
@@ -37,6 +32,10 @@ import { ClipboardService } from './clipboardService';
 import { HotkeyManager } from './hotkeyManager';
 import { OverlayWindowController } from './overlayWindow';
 import { writeAtomicTextAsync } from './persistence/storePersistence';
+import {
+  pasteClipboardToFileBoard,
+  stageLocalFileToBoard,
+} from './persistence/fileBoardService';
 import {
   MAX_IMPORT_FILE_BYTES,
   WorkspaceExchangeError,
@@ -127,6 +126,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   );
 
   ipcMain.handle(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS, (_e, initialTab?: string) => {
+    ctx.settingsWindow.setAboveOverlay(ctx.overlay.isVisible());
     ctx.settingsWindow.open(typeof initialTab === 'string' && initialTab.trim() ? initialTab.trim() : undefined);
   });
 
@@ -217,6 +217,10 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       : { minSize };
     const res = ctx.pinned.pinCard(cardId, initialState, pinOpts);
     return { ...res, pinned: res.ok };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PIN_FOCUS, (_e, cardId: string) => {
+    return ctx.pinned?.focusCard(cardId) ?? false;
   });
 
   ipcMain.handle(IPC_CHANNELS.PIN_SET_OPACITY, (_e, cardId: string, opacity: number) => {
@@ -380,9 +384,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     return ctx.browser.openExternal(url);
   });
 
-  ipcMain.handle(IPC_CHANNELS.BROWSER_SET_OCCLUDED, (_e, occluded: boolean) =>
-    ctx.browser.setOccluded(Boolean(occluded))
-  );
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SET_OCCLUDED, (_e, occluded: boolean) => {
+    const isOccluded = Boolean(occluded);
+    ctx.overlay.setHasOpenInteractiveUI(isOccluded);
+    ctx.pinned?.setOverlayModalActive(isOccluded && ctx.overlay.isVisible());
+    return ctx.browser.setOccluded(isOccluded);
+  });
 
   ipcMain.handle(IPC_CHANNELS.BROWSER_POPUP_MENU, (_e, cardId: string, anchor: { x: number; y: number }) => {
     ctx.browser.popupSettingsMenu(cardId, anchor);
@@ -790,78 +797,13 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     async (
       _e,
       req: { filePath: string; mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
-    ): Promise<{ ok: boolean; item?: FileBoardItem; oversized?: boolean; error?: string }> => {
-      try {
-        const stat = await fs.promises.stat(req.filePath);
-        if (!stat.isFile()) {
-          return { ok: false, error: 'Only regular files can be staged onto a File Board.' };
-        }
-        const name = path.basename(req.filePath);
-        const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
-        if (req.mode === 'shortcut') {
-          return {
-            ok: true,
-            item: {
-              id: newUpperUUID(),
-              name,
-              mode: 'shortcut',
-              fileExt: ext,
-              mimeType: 'application/octet-stream',
-              byteSize: stat.size,
-              shortcutPath: req.filePath,
-              addedAtMs: Date.now(),
-            },
-          };
-        }
-        const safeRemaining = Math.max(
-          0,
-          Math.min(
-            MANAGED_VAULT_MAX_BOARD_BYTES,
-            typeof req.remainingBoardVaultBytes === 'number' && Number.isFinite(req.remainingBoardVaultBytes)
-              ? req.remainingBoardVaultBytes
-              : 0
-          )
-        );
-        if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES) {
-          return {
-            ok: false,
-            oversized: true,
-            error: `“${name}” exceeds the 25 MB Managed Vault limit.`,
-          };
-        }
-        if (stat.size > safeRemaining) {
-          return {
-            ok: false,
-            oversized: true,
-            error: `“${name}” would exceed the 100 MB Managed Vault budget for this File Board.`,
-          };
-        }
-        const bytes = await fs.promises.readFile(req.filePath);
-        if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > safeRemaining) {
-          return {
-            ok: false,
-            oversized: true,
-            error: `“${name}” exceeds the Managed Vault size limit.`,
-          };
-        }
-        const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
-        return {
-          ok: true,
-          item: {
-            id: newUpperUUID(),
-            name,
-            mode: 'managed',
-            assetSha256: sha,
-            fileExt: ext,
-            mimeType: 'application/octet-stream',
-            byteSize: bytes.byteLength,
-            addedAtMs: Date.now(),
-          },
-        };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Failed to stage file.' };
-      }
-    }
+    ): Promise<{ ok: boolean; item?: FileBoardItem; oversized?: boolean; error?: string }> =>
+      stageLocalFileToBoard(
+        ctx.workspace.imageStore,
+        req.filePath,
+        req.mode,
+        req.remainingBoardVaultBytes
+      )
   );
 
   ipcMain.handle(
@@ -869,195 +811,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     async (
       _e,
       req: { mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
-    ): Promise<{ ok: boolean; items?: FileBoardItem[]; oversizedPath?: string; error?: string }> => {
-      try {
-        const safeRemainingBoardBytes = Math.max(
-          0,
-          Math.min(
-            MANAGED_VAULT_MAX_BOARD_BYTES,
-            typeof req.remainingBoardVaultBytes === 'number' && Number.isFinite(req.remainingBoardVaultBytes)
-              ? req.remainingBoardVaultBytes
-              : 0
-          )
-        );
-        // 1. Check clipboard bitmap image first (e.g. Snipping Tool screenshot)
-        const img = clipboard.readImage();
-        if (!img.isEmpty()) {
-          const png = img.toPNG();
-          if (png.byteLength > 0 && png.byteLength <= MANAGED_VAULT_MAX_FILE_BYTES && png.byteLength <= safeRemainingBoardBytes) {
-            const sha = ctx.workspace.imageStore.importVaultBuffer(png, 'png');
-            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            return {
-              ok: true,
-              items: [
-                {
-                  id: newUpperUUID(),
-                  name: `Clipboard-${stamp}.png`,
-                  mode: 'managed',
-                  assetSha256: sha,
-                  fileExt: 'png',
-                  mimeType: 'image/png',
-                  byteSize: png.byteLength,
-                  addedAtMs: Date.now(),
-                },
-              ],
-            };
-          }
-          if (png.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || png.byteLength > safeRemainingBoardBytes) {
-            return { ok: false, error: 'Clipboard image exceeds this File Board vault limit.' };
-          }
-        }
-
-        // 1.5. Check Windows Explorer / OS copied files (`CF_HDROP`, `FileNameW`, or `text/uri-list`)
-        const copiedPaths = readClipboardFilePaths();
-        if (copiedPaths.length > 0) {
-          const stagedItems: FileBoardItem[] = [];
-          let remaining = safeRemainingBoardBytes;
-          for (const candidatePath of copiedPaths) {
-            if (!fs.existsSync(candidatePath)) continue;
-            const stat = await fs.promises.stat(candidatePath);
-            if (!stat.isFile()) continue;
-            const name = path.basename(candidatePath);
-            const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
-            if (req.mode === 'shortcut') {
-              stagedItems.push({
-                id: newUpperUUID(),
-                name,
-                mode: 'shortcut',
-                fileExt: ext,
-                mimeType: 'application/octet-stream',
-                byteSize: stat.size,
-                shortcutPath: candidatePath,
-                addedAtMs: Date.now(),
-              });
-              continue;
-            }
-            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > remaining) {
-              if (stagedItems.length > 0) {
-                return { ok: true, items: stagedItems };
-              }
-              return {
-                ok: false,
-                oversizedPath: candidatePath,
-                error: `“${name}” exceeds the Managed Vault limit.`,
-              };
-            }
-            const bytes = await fs.promises.readFile(candidatePath);
-            if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > remaining) {
-              if (stagedItems.length > 0) {
-                return { ok: true, items: stagedItems };
-              }
-              return {
-                ok: false,
-                oversizedPath: candidatePath,
-                error: `“${name}” exceeds the Managed Vault limit.`,
-              };
-            }
-            const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
-            remaining -= bytes.byteLength;
-            stagedItems.push({
-              id: newUpperUUID(),
-              name,
-              mode: 'managed',
-              assetSha256: sha,
-              fileExt: ext,
-              mimeType: 'application/octet-stream',
-              byteSize: bytes.byteLength,
-              addedAtMs: Date.now(),
-            });
-          }
-          if (stagedItems.length > 0) {
-            return { ok: true, items: stagedItems };
-          }
-        }
-
-        // 2. Check clipboard text for a web URL or local file path
-        const text = clipboard.readText().trim();
-        if (!text) {
-          return { ok: false, error: 'Clipboard does not contain an image, file path, or web URL.' };
-        }
-        if (/^https?:\/\//i.test(text)) {
-          const v = validateLauncherUrlTarget(text);
-          if (!v.ok) return { ok: false, error: v.error };
-          return {
-            ok: true,
-            items: [
-              {
-                id: newUpperUUID(),
-                name: v.url.replace(/^https?:\/\//i, '').slice(0, 48),
-                mode: 'url',
-                fileExt: 'url',
-                mimeType: 'text/uri-list',
-                byteSize: 0,
-                webUrl: v.url,
-                addedAtMs: Date.now(),
-              },
-            ],
-          };
-        }
-
-        const unquoted = text.replace(/^["']|["']$/g, '');
-        if (fs.existsSync(unquoted)) {
-          const stat = await fs.promises.stat(unquoted);
-          if (stat.isFile()) {
-            const name = path.basename(unquoted);
-            const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
-            if (req.mode === 'shortcut') {
-              return {
-                ok: true,
-                items: [
-                  {
-                    id: newUpperUUID(),
-                    name,
-                    mode: 'shortcut',
-                    fileExt: ext,
-                    mimeType: 'application/octet-stream',
-                    byteSize: stat.size,
-                    shortcutPath: unquoted,
-                    addedAtMs: Date.now(),
-                  },
-                ],
-              };
-            }
-            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > safeRemainingBoardBytes) {
-              return {
-                ok: false,
-                oversizedPath: unquoted,
-                error: `“${name}” exceeds the Managed Vault limit.`,
-              };
-            }
-            const bytes = await fs.promises.readFile(unquoted);
-            if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > safeRemainingBoardBytes) {
-              return {
-                ok: false,
-                oversizedPath: unquoted,
-                error: `“${name}” exceeds the Managed Vault limit.`,
-              };
-            }
-            const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
-            return {
-              ok: true,
-              items: [
-                {
-                  id: newUpperUUID(),
-                  name,
-                  mode: 'managed',
-                  assetSha256: sha,
-                  fileExt: ext,
-                  mimeType: 'application/octet-stream',
-                  byteSize: bytes.byteLength,
-                  addedAtMs: Date.now(),
-                },
-              ],
-            };
-          }
-        }
-
-        return { ok: false, error: 'Clipboard text is neither a web URL nor an existing file path.' };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Failed to paste into File Board.' };
-      }
-    }
+    ): Promise<{ ok: boolean; items?: FileBoardItem[]; oversizedPath?: string; error?: string }> =>
+      pasteClipboardToFileBoard(
+        ctx.workspace.imageStore,
+        req.mode,
+        req.remainingBoardVaultBytes
+      )
   );
 
   ipcMain.handle(
@@ -1353,70 +1112,4 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   });
 }
 
-/**
- * Extracts local file paths copied in Windows Explorer (`CF_HDROP` / `FileNameW`) or POSIX file managers
- * (`text/uri-list`) so Ctrl+V onto a File Board stages copied files natively.
- */
-function readClipboardFilePaths(): string[] {
-  const results: string[] = [];
-  const seen = new Set<string>();
-  const add = (p: string) => {
-    const trimmed = p.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      results.push(trimmed);
-    }
-  };
 
-  try {
-    // 1. Windows multi-file Explorer copy (`CF_HDROP` DROPFILES header = 20 bytes)
-    const hdrop = clipboard.readBuffer('CF_HDROP');
-    if (hdrop && hdrop.byteLength > 20) {
-      const offset = hdrop.readUInt32LE(0);
-      const isWide = hdrop.readUInt32LE(16) !== 0;
-      if (offset >= 20 && offset < hdrop.byteLength) {
-        const body = hdrop.subarray(offset);
-        const decoded = isWide ? body.toString('utf16le') : body.toString('latin1');
-        for (const segment of decoded.split('\0')) {
-          if (!segment) break;
-          add(segment);
-        }
-      }
-    }
-  } catch {
-    // Ignore unsupported clipboard format
-  }
-
-  if (results.length === 0) {
-    try {
-      const fileNameW = clipboard.readBuffer('FileNameW');
-      if (fileNameW && fileNameW.byteLength >= 2) {
-        const decoded = fileNameW.toString('utf16le').replace(/\0+$/, '');
-        if (decoded) add(decoded);
-      }
-    } catch {
-      // Ignore unsupported clipboard format
-    }
-  }
-
-  if (results.length === 0) {
-    try {
-      const uriBuf = clipboard.readBuffer('text/uri-list');
-      if (uriBuf && uriBuf.byteLength > 0) {
-        for (const line of uriBuf.toString('utf8').split(/\r?\n/)) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith('#') || !trimmed.toLowerCase().startsWith('file://')) continue;
-          try {
-            add(fileURLToPath(trimmed));
-          } catch {
-            // Skip invalid file URI
-          }
-        }
-      }
-    } catch {
-      // Ignore unsupported clipboard format
-    }
-  }
-
-  return results;
-}

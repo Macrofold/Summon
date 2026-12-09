@@ -366,15 +366,18 @@ struct CrossBoundaryHintsStripView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(theme.textSecondary)
             ForEach(hints, id: \.occurrenceId) { hint in
-                Button("@\(hint.lastKnownTitle)") {
+                Button {
                     activeHint = hint
+                } label: {
+                    Text("@\(hint.lastKnownTitle)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.orange.opacity(0.14)))
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.orange.opacity(0.14)))
                 .popover(isPresented: Binding(
                     get: { activeHint?.occurrenceId == hint.occurrenceId },
                     set: { if !$0 { activeHint = nil } }

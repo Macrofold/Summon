@@ -493,6 +493,8 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isWindowHovered, setIsWindowHovered] = useState(false);
+  const [isSnippetWellHovered, setIsSnippetWellHovered] = useState(false);
   const resolvedTheme = useResolvedTheme();
 
   const opacity = pinOverride?.opacity ?? 0.96;
@@ -602,7 +604,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
       );
     }
 
-    // Default: Snippet
+    // Default: Snippet — matches canvas card 1:1 with clickable preview well + centered 140 ms fade-in Copy icon
     const currentCards = useCanvasStore.getState().cardsById;
     const preview = card.segments
       .map((seg) => {
@@ -611,40 +613,113 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         return `@${target ? cardDisplayTitle(target) : 'card'}`;
       })
       .join('');
+    const hasSnippetContent = preview.trim().length > 0;
     return (
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '4px 8px 8px' }}>
         <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            whiteSpace: 'pre-wrap',
-            fontSize: 12,
-            lineHeight: 1.45,
-            padding: 8,
-            borderRadius: 8,
-            background: 'var(--bg-subtle)',
-            border: '1px solid var(--border)',
+          role="button"
+          tabIndex={0}
+          onMouseEnter={() => setIsSnippetWellHovered(true)}
+          onMouseLeave={() => setIsSnippetWellHovered(false)}
+          onClick={async () => {
+            if (!hasSnippetContent) {
+              void window.summon.pinOpenInEditor(card.id);
+              return;
+            }
+            const ok = await activateCard(card.id, { skipAutoPaste: true });
+            if (ok) showToast(`Copied “${cardDisplayTitle(card)}”`, 'info');
           }}
-        >
-          {preview || card.cardDescription || '(Empty snippet)'}
-        </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            className="summon-btn primary"
-            style={{ flex: 1, fontSize: 11.5 }}
-            onClick={async () => {
+          onKeyDown={async (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (!hasSnippetContent) {
+                void window.summon.pinOpenInEditor(card.id);
+                return;
+              }
               const ok = await activateCard(card.id, { skipAutoPaste: true });
               if (ok) showToast(`Copied “${cardDisplayTitle(card)}”`, 'info');
+            }
+          }}
+          style={{
+            position: 'relative',
+            flex: 1,
+            minHeight: 0,
+            borderRadius: 'var(--radius-well, 8px)',
+            cursor: 'pointer',
+            outline: isSnippetWellHovered ? '1.2px solid var(--icon-accent, var(--accent))' : '1.2px solid transparent',
+            transition: 'outline-color 140ms ease-out',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              whiteSpace: 'pre-wrap',
+              fontSize: 12,
+              lineHeight: 1.45,
+              padding: 8,
+              borderRadius: 'var(--radius-well, 8px)',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              opacity: isSnippetWellHovered ? 0.5 : hasSnippetContent ? 0.9 : 0.55,
+              transition: 'opacity 140ms ease-out',
             }}
           >
-            Copy Snippet
-          </button>
+            {preview || card.cardDescription || 'Click to add snippet text…'}
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 4,
+              opacity: isSnippetWellHovered ? 1 : 0,
+              transform: isSnippetWellHovered ? 'scale(1)' : 'scale(0.94)',
+              transition: 'opacity 140ms ease-out, transform 140ms ease-out',
+            }}
+          >
+            <span
+              style={
+                hasSnippetContent
+                  ? {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: 34,
+                      height: 34,
+                      borderRadius: 'var(--radius-control, 8px)',
+                      background: 'var(--accent)',
+                      color: 'var(--accent-text, #FFFFFF)',
+                      boxShadow: '0 6px 16px rgba(14,15,18,0.28)',
+                    }
+                  : {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '5px 11px',
+                      borderRadius: 'var(--radius-control, 8px)',
+                      background: 'var(--accent)',
+                      color: 'var(--accent-text, #FFFFFF)',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      boxShadow: '0 6px 16px rgba(14,15,18,0.28)',
+                    }
+              }
+            >
+              <IconGlyph lucideName={hasSnippetContent ? 'Copy' : 'Pencil'} size={hasSnippetContent ? 15 : 12} />
+              {!hasSnippetContent && 'Add Text'}
+            </span>
+          </div>
         </div>
       </div>
     );
-  }, [activateCard, card, referencedTitlesKey, showControls, showToast]);
+  }, [activateCard, card, isSnippetWellHovered, referencedTitlesKey, showControls, showToast]);
 
   if (!card) {
     return (
@@ -693,6 +768,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         color: resolvedColors.foregroundHex,
         border: `1px solid ${borderCss}`,
       }}
+      onPointerEnter={() => setIsWindowHovered(true)}
       onPointerMove={(e) => {
         if (document.documentElement.dataset.pointerSheen === 'true') {
           e.currentTarget.style.setProperty('--sheen-x', `${Math.round(e.clientX)}px`);
@@ -701,6 +777,8 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         }
       }}
       onPointerLeave={(e) => {
+        setIsWindowHovered(false);
+        setIsSnippetWellHovered(false);
         e.currentTarget.style.setProperty('--sheen-active', '0');
       }}
     >
@@ -789,7 +867,15 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
                   setRenameDraft(card.title);
                   setIsRenaming(true);
                 }}
-                style={{ width: 17, height: 17, padding: 0, opacity: 0.72, color: resolvedColors.foregroundHex, flexShrink: 0 }}
+                style={{
+                  width: 17,
+                  height: 17,
+                  padding: 0,
+                  opacity: isWindowHovered ? 0.78 : 0,
+                  pointerEvents: isWindowHovered ? 'auto' : 'none',
+                  color: resolvedColors.foregroundHex,
+                  flexShrink: 0,
+                }}
               >
                 <IconGlyph lucideName="Pencil" size={10} />
               </button>
@@ -821,47 +907,56 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
             WebkitAppRegion: 'no-drag',
           }}
         >
-          <InstantTooltip label="Edit card">
-            <button
-              type="button"
-              className="summon-icon-btn"
-              onClick={() => void window.summon.pinOpenInEditor(card.id)}
-              style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
-            >
-              <IconGlyph lucideName="Pencil" size={12} />
-            </button>
-          </InstantTooltip>
-          <InstantTooltip label={hideFromCapture ? 'Hidden from Screen Share — click to show' : 'Hide from Screen Share'}>
-            <button
-              type="button"
-              className="summon-icon-btn"
-              onClick={() => void window.summon.pinSetHideCapture(card.id, !hideFromCapture)}
-              style={{ padding: '2px 4px', color: hideFromCapture ? 'var(--accent)' : resolvedColors.foregroundHex }}
-            >
-              <IconGlyph lucideName={hideFromCapture ? 'EyeOff' : 'Eye'} size={12} />
-            </button>
-          </InstantTooltip>
-          <InstantTooltip label="Opacity, click-through & delete">
-            <button
-              type="button"
-              className="summon-icon-btn"
-              onClick={() => {
-                setShowControls((v) => !v);
-                setConfirmDelete(false);
-              }}
-              style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
-            >
-              <IconGlyph lucideName="SlidersHorizontal" size={12} />
-            </button>
-          </InstantTooltip>
-          <InstantTooltip label="Unpin card">
+          {(isWindowHovered || showControls) && (
+            <>
+              <InstantTooltip label="Edit card">
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  onClick={() => void window.summon.pinOpenInEditor(card.id)}
+                  style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
+                >
+                  <IconGlyph lucideName="SlidersHorizontal" size={12} />
+                </button>
+              </InstantTooltip>
+              <InstantTooltip label={hideFromCapture ? 'Hidden from Screen Share — click to show' : 'Hide from Screen Share'}>
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  onClick={() => void window.summon.pinSetHideCapture(card.id, !hideFromCapture)}
+                  style={{ padding: '2px 4px', color: hideFromCapture ? 'var(--accent)' : resolvedColors.foregroundHex }}
+                >
+                  <IconGlyph lucideName={hideFromCapture ? 'EyeOff' : 'Eye'} size={12} />
+                </button>
+              </InstantTooltip>
+              <InstantTooltip label="Opacity, click-through & delete">
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  onClick={() => {
+                    setShowControls((v) => !v);
+                    setConfirmDelete(false);
+                  }}
+                  style={{ padding: '2px 4px', color: showControls ? 'var(--accent)' : resolvedColors.foregroundHex }}
+                >
+                  <IconGlyph lucideName="MoreHorizontal" size={12} />
+                </button>
+              </InstantTooltip>
+            </>
+          )}
+          <InstantTooltip label="Pinned — click to unpin">
             <button
               type="button"
               className="summon-icon-btn"
               onClick={() => void window.summon.pinToggle(card.id)}
-              style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
+              style={{
+                padding: '3px 5px',
+                color: 'var(--icon-accent, var(--accent))',
+                background: 'var(--card-icon-accent-soft, rgba(75, 85, 200, 0.14))',
+                border: '1px solid var(--card-icon-accent-border, rgba(75, 85, 200, 0.42))',
+              }}
             >
-              <IconGlyph lucideName="PinOff" size={12} />
+              <IconGlyph lucideName="Pin" size={12} />
             </button>
           </InstantTooltip>
         </div>

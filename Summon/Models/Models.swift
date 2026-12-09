@@ -421,47 +421,20 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// True when this card dynamically follows the active theme's Light/Dark default surface palette
     /// rather than a custom colored card preset or custom hex override (`colorPresetId == nil`).
     public var usesThemeDefaultSurface: Bool {
-        colorPresetId == ColorPalette.themeDefault.id
+        surfaceColors.usesThemeDefaultSurface
     }
 
     /// Resolves the active Light or Dark background/foreground hex pair for this card under the active `ResolvedTheme`.
-    /// - `"theme_default"` dynamically follows the active theme's Light/Dark default card colors (off-white in Light, dark charcoal in Dark).
-    /// - Explicit dark overrides (`darkBackgroundColorHex` / `darkForegroundColorHex`) take precedence in Dark mode.
-    /// - Paired presets automatically switch between their Light and Dark palettes when OS appearance changes.
     public func resolvedColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
-        theme.isDark ? effectiveDarkColors(for: theme) : effectiveLightColors(for: theme)
+        surfaceColors.resolvedColors(for: theme)
     }
 
     public func effectiveDarkColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
-        if colorPresetId == ColorPalette.themeDefault.id {
-            return (theme.defaultDarkCardBackgroundHex, theme.defaultDarkCardForegroundHex)
-        }
-        if let darkBg = darkBackgroundColorHex, let darkFg = darkForegroundColorHex {
-            return (darkBg, darkFg)
-        }
-        if let preset = ColorPalette.preset(id: colorPresetId) {
-            return (
-                darkBackgroundColorHex ?? preset.darkBackgroundHex,
-                darkForegroundColorHex ?? preset.darkForegroundHex
-            )
-        }
-        if let darkBg = darkBackgroundColorHex {
-            return (darkBg, darkForegroundColorHex ?? (ColorPalette.isDarkColor(darkBg) ? "#ECEEF4" : "#1D1D1F"))
-        }
-        if ColorPalette.isDarkColor(backgroundColorHex) {
-            return (darkBackgroundColorHex ?? backgroundColorHex, darkForegroundColorHex ?? foregroundColorHex)
-        }
-        return (
-            darkBackgroundColorHex ?? ColorPalette.derivedDarkBackground(fromLightHex: backgroundColorHex),
-            darkForegroundColorHex ?? "#ECEEF4"
-        )
+        surfaceColors.effectiveDarkColors(for: theme)
     }
 
     public func effectiveLightColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
-        if colorPresetId == ColorPalette.themeDefault.id {
-            return (theme.defaultLightCardBackgroundHex, theme.defaultLightCardForegroundHex)
-        }
-        return (backgroundColorHex, foregroundColorHex)
+        surfaceColors.effectiveLightColors(for: theme)
     }
 
     /// Short display title truncated to 32 grapheme clusters without altering canonical title.
@@ -487,6 +460,34 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
             return cmp == .orderedAscending
         }
         return lhs.id.uuidString < rhs.id.uuidString
+    }
+}
+
+extension Card: CanvasColorCustomizable {
+    public var elementDescription: String { cardDescription }
+    public var canvasFrame: StoredRect { frame }
+    public var elementDisplayTitle: String { displayTitle }
+    public var elementTypeBadge: (symbol: String, label: String) {
+        (cardType.badgeIconName, cardType.displayName)
+    }
+
+    public var surfaceColors: SurfaceColorAppearance {
+        get {
+            SurfaceColorAppearance(
+                backgroundColorHex: backgroundColorHex,
+                foregroundColorHex: foregroundColorHex,
+                darkBackgroundColorHex: darkBackgroundColorHex,
+                darkForegroundColorHex: darkForegroundColorHex,
+                colorPresetId: colorPresetId
+            )
+        }
+        set {
+            backgroundColorHex = newValue.backgroundColorHex
+            foregroundColorHex = newValue.foregroundColorHex
+            darkBackgroundColorHex = newValue.darkBackgroundColorHex
+            darkForegroundColorHex = newValue.darkForegroundColorHex
+            colorPresetId = newValue.colorPresetId
+        }
     }
 }
 
